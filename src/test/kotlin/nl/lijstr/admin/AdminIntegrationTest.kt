@@ -67,15 +67,27 @@ class AdminIntegrationTest : IntegrationTest() {
     private fun state(
         user: Fixtures.User,
         title: Long,
+        answer: String = "yes",
+        wants: Boolean = false,
     ) {
         db
             .insertInto(
                 TITLE_STATE,
             ).set(TITLE_STATE.USER_ID, user.id)
             .set(TITLE_STATE.TITLE_ID, title)
-            .set(TITLE_STATE.ANSWER, "yes")
+            .set(TITLE_STATE.ANSWER, answer)
+            .set(TITLE_STATE.WANT_TO_SEE, wants)
             .execute()
     }
+
+    private fun answer(
+        user: Fixtures.User,
+        title: Long,
+    ) = db
+        .selectFrom(TITLE_STATE)
+        .where(TITLE_STATE.USER_ID.eq(user.id), TITLE_STATE.TITLE_ID.eq(title))
+        .fetchSingle()
+        .let { it.answer to it.wantToSee }
 
     private class MergeScene(
         val anna: Fixtures.User,
@@ -118,7 +130,8 @@ class AdminIntegrationTest : IntegrationTest() {
         val annaOld = rate(anna, drop, "6.0", 10)
         val annaNew = rate(anna, keep, "8.0", 1)
         rate(bram, drop, "7.0", 3)
-        state(anna, keep)
+        // Not seen on keep but wanted; seen on the duplicate: combined, seen wins and Wil zien goes.
+        state(anna, keep, "no", wants = true)
         state(anna, drop)
         state(bram, drop)
         listOf(keep, drop).forEach {
@@ -159,7 +172,7 @@ class AdminIntegrationTest : IntegrationTest() {
         assertEquals(keep, merges.redirect(drop))
         assertEquals(0, db.fetchCount(RATING, RATING.TITLE_ID.eq(drop)))
         assertEquals(setOf(annaNew), latest(anna.id, keep))
-        assertEquals(1, db.fetchCount(TITLE_STATE, TITLE_STATE.TITLE_ID.eq(keep), TITLE_STATE.USER_ID.eq(anna.id)))
+        assertEquals("yes" to false, answer(anna, keep))
         assertEquals(1, db.fetchCount(GROUP_TITLE, GROUP_TITLE.GROUP_ID.eq(group)))
         assertEquals(1, db.fetchCount(WATCH, WATCH.TITLE_ID.eq(keep)))
         assertTrue(
@@ -188,6 +201,7 @@ class AdminIntegrationTest : IntegrationTest() {
         assertEquals(setOf(annaOld), latest(anna.id, drop))
         assertEquals(setOf(annaNew), latest(anna.id, keep))
         assertEquals(2, db.fetchCount(TITLE_STATE, TITLE_STATE.TITLE_ID.eq(drop)))
+        assertEquals("no" to true, answer(anna, keep))
         assertEquals(2, db.fetchCount(GROUP_TITLE, GROUP_TITLE.GROUP_ID.eq(group)))
         assertEquals(1, db.fetchCount(WATCH, WATCH.TITLE_ID.eq(drop)))
         assertEquals(409, api.post("/api/v1/admin/audit/${entry["id"].asLong()}/undo").status)

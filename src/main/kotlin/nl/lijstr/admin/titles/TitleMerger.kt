@@ -1,6 +1,7 @@
 package nl.lijstr.admin.titles
 
 import nl.lijstr.platform.jooq.Tables.RATING
+import nl.lijstr.platform.jooq.Tables.TITLE_STATE
 import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.impl.DSL
@@ -29,13 +30,16 @@ data class MergeRecord(
     val superseded: List<Long>,
     /** Whose opinions or watches moved. */
     val users: List<Long>,
+    /** `keep`'s answers as they were before the other title's answer was combined in (JSON rows). */
+    val answers: List<String> = emptyList(),
 )
 
 /**
  * Moves every row pointing at a title, in every table outside the catalog's own metadata, from
  * `drop` to `keep`: answers, ratings, comments, watches, lists, group lists, playbacks, movie nights,
- * prefs, and whatever user data comes later. A row that can't move (same person, same unique key)
- * is dropped: `keep` wins. Runs inside the caller's transaction.
+ * prefs, and whatever user data comes later. Answers on both are combined first; any other row that
+ * can't move (same person, same unique key) is dropped: `keep` wins. Runs inside the caller's
+ * transaction.
  */
 @Component
 class TitleMerger(
@@ -49,6 +53,7 @@ class TitleMerger(
         drop: Long,
     ): MergeRecord {
         val superseded = supersedeOlderRatings(keep, drop)
+        val answers = combineAnswers(keep, drop)
         val users = mutableSetOf<Long>()
         val tables =
             references().mapNotNull { (table, column) ->
@@ -69,7 +74,46 @@ class TitleMerger(
                 }
                 MovedTable(table, column, pk, moved, deleted)
             }
-        return MergeRecord(keep, drop, tables, superseded, users.sorted())
+        return MergeRecord(keep, drop, tables, superseded, users.sorted(), answers)
+    }
+
+    /**
+     * Someone answered both: seen wins (yes > unsure > no > none), Wil zien stays when either had it
+     * and the result isn't seen. Written on `keep`'s row; the other row is then dropped as a clash.
+     * Returns `keep`'s rows as they were.
+     */
+    private fun combineAnswers(
+        keep: Long,
+        drop: Long,
+    ): List<String> {
+        val both =
+            db
+                .selectFrom(TITLE_STATE)
+                .where(TITLE_STATE.TITLE_ID.`in`(keep, drop))
+                .fetch()
+                .groupBy { it.userId!! }
+                .filterValues { it.size > 1 }
+        return both.values.map { rows ->
+            val mine = rows.first { it.titleId == keep }
+            val answer = rows.maxBy { ANSWER_RANK.indexOf(it.answer) }.answer!!
+            val before =
+                db
+                    .select(DSL.field("row_to_json(t)::text", String::class.java))
+                    .from(TITLE_STATE.`as`("t"))
+                    .where(
+                        DSL.field(DSL.name("t", "user_id")).eq(mine.userId),
+                        DSL.field(DSL.name("t", "title_id")).eq(keep),
+                    ).fetchSingle()
+                    .value1()!!
+            db
+                .update(TITLE_STATE)
+                .set(TITLE_STATE.ANSWER, answer)
+                .set(TITLE_STATE.WANT_TO_SEE, answer != YES && rows.any { it.wantToSee == true })
+                .set(TITLE_STATE.ANSWERED_AT, rows.mapNotNull { it.answeredAt }.minOrNull())
+                .where(TITLE_STATE.USER_ID.eq(mine.userId), TITLE_STATE.TITLE_ID.eq(keep))
+                .execute()
+            before
+        }
     }
 
     /** Puts everything back: rows move back, dropped rows return, ratings are latest again. */
@@ -89,6 +133,16 @@ class TitleMerger(
                     DSL.value(row),
                 )
             }
+        }
+        record.answers.forEach { row ->
+            db.execute(
+                """
+                update title_state t set answer = j.answer, want_to_see = j.want_to_see, answered_at = j.answered_at
+                from json_populate_record(null::title_state, {0}::json) j
+                where t.user_id = j.user_id and t.title_id = j.title_id
+                """.trimIndent(),
+                DSL.value(row),
+            )
         }
         if (record.superseded.isNotEmpty()) {
             db
@@ -208,6 +262,11 @@ class TitleMerger(
             ).map { it.get(0, String::class.java) }
 
     private companion object {
+        const val YES = "yes"
+
+        /** Weakest first: seen wins. */
+        val ANSWER_RANK = listOf("none", "no", "unsure", YES)
+
         /** Metadata that belongs to each title itself; the kept title has its own. */
         val CATALOG =
             setOf(
