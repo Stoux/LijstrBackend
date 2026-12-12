@@ -16,6 +16,6 @@ data class LijstrProperties(
         val postmarkToken: String? = null,
     )
 
-    /** `https://lijstr.nl` + `/wachtwoord/abc`, without double slashes. */
+    /** `https://lijstr.nl` + `/nieuw-wachtwoord/abc`, without double slashes. */
     fun link(path: String): String = publicUrl.toString().trimEnd('/') + path
 }

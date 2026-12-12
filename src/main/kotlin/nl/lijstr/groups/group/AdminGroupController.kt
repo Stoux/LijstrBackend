@@ -1,6 +1,7 @@
 package nl.lijstr.groups.group
 
 import io.swagger.v3.oas.annotations.Operation
+import io.swagger.v3.oas.annotations.media.Schema
 import io.swagger.v3.oas.annotations.tags.Tag
 import jakarta.validation.Valid
 import jakarta.validation.constraints.NotBlank
@@ -28,9 +29,9 @@ private const val SLUG_PATTERN = "^[a-z0-9]+(-[a-z0-9]+)*$"
 data class CreateGroupRequest(
     @field:NotBlank @field:Size(max = 60) val name: String,
     @field:NotBlank @field:Size(max = 60) @field:Pattern(regexp = SLUG_PATTERN) val slug: String,
-    val public: Boolean = false,
-    val moviesEnabled: Boolean = true,
-    val showsEnabled: Boolean = true,
+    @field:Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED) val public: Boolean = false,
+    @field:Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED) val moviesEnabled: Boolean = true,
+    @field:Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED) val showsEnabled: Boolean = true,
 )
 
 data class UpdateGroupRequest(

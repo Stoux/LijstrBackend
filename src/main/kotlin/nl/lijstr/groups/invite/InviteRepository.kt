@@ -1,13 +1,16 @@
 package nl.lijstr.groups.invite
 
+import com.fasterxml.jackson.annotation.JsonValue
+import io.swagger.v3.oas.annotations.media.Schema
 import nl.lijstr.platform.jooq.Tables.INVITE
 import nl.lijstr.platform.jooq.tables.records.InviteRecord
 import org.jooq.DSLContext
 import org.springframework.stereotype.Repository
 import java.time.OffsetDateTime
 
+@Schema(enumAsRef = true)
 enum class InviteStatus(
-    val code: String,
+    @get:JsonValue val code: String,
 ) {
     PENDING("pending"),
     USED("used"),

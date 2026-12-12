@@ -14,8 +14,8 @@ class PasswordResetIntegrationTest : IntegrationTest() {
         val request = client().post("/api/v1/auth/password-reset", mapOf("email" to user.email))
 
         assertEquals(202, request.status)
-        val link = mail.linkTo(user.email, "/wachtwoord/")
-        assertTrue(link.startsWith("https://lijstr.test/wachtwoord/"))
+        val link = mail.linkTo(user.email, "/nieuw-wachtwoord/")
+        assertTrue(link.startsWith("https://lijstr.test/nieuw-wachtwoord/"))
         val token = link.substringAfterLast('/')
 
         val browser = client()
@@ -59,7 +59,7 @@ class PasswordResetIntegrationTest : IntegrationTest() {
     fun `expired tokens and weak passwords are refused`() {
         val user = fixtures.user()
         client().post("/api/v1/auth/password-reset", mapOf("email" to user.email))
-        val token = mail.linkTo(user.email, "/wachtwoord/").substringAfterLast('/')
+        val token = mail.linkTo(user.email, "/nieuw-wachtwoord/").substringAfterLast('/')
 
         val weak =
             client().post(

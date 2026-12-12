@@ -1,6 +1,7 @@
 package nl.lijstr.identity.admin
 
 import io.swagger.v3.oas.annotations.Operation
+import io.swagger.v3.oas.annotations.media.Schema
 import io.swagger.v3.oas.annotations.tags.Tag
 import jakarta.validation.Valid
 import jakarta.validation.constraints.Email
@@ -52,8 +53,10 @@ data class CreateUserRequest(
     @field:NotBlank @field:Email @field:Size(max = 254) val email: String,
     /** Optional: without one the user sets it through a password reset. */
     val password: String? = null,
-    val permissions: List<Permission> = emptyList(),
-    @field:Pattern(regexp = "nl|en") val uiLang: String = "nl",
+    @field:Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED) val permissions: List<Permission> = emptyList(),
+    @field:Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+    @field:Pattern(regexp = "nl|en")
+    val uiLang: String = "nl",
 )
 
 data class UpdateUserRequest(

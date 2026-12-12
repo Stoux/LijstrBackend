@@ -141,7 +141,7 @@ class IdentityMails(
 
     companion object {
         /** Frontend routes the links point at. */
-        const val RESET_PATH = "/wachtwoord"
+        const val RESET_PATH = "/nieuw-wachtwoord"
         const val ACCOUNT_PATH = "/account"
         private val ZONE: ZoneId = ZoneId.of("Europe/Amsterdam")
     }

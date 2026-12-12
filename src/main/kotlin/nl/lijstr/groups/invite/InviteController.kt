@@ -1,6 +1,7 @@
 package nl.lijstr.groups.invite
 
 import io.swagger.v3.oas.annotations.Operation
+import io.swagger.v3.oas.annotations.media.Schema
 import io.swagger.v3.oas.annotations.tags.Tag
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
@@ -15,6 +16,8 @@ import nl.lijstr.identity.GroupRef
 import nl.lijstr.identity.Me
 import nl.lijstr.identity.Permission
 import nl.lijstr.identity.USERNAME_PATTERN
+import nl.lijstr.identity.UserDirectory
+import nl.lijstr.identity.UserRef
 import org.springframework.http.HttpStatus
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
@@ -27,6 +30,9 @@ import java.time.OffsetDateTime
 
 data class InvitePreview(
     val group: GroupRef?,
+    /** Where the link was mailed, to prefill the sign-up form. */
+    val email: String?,
+    val invitedBy: UserRef,
     val forExistingUser: Boolean,
     val expiresAt: OffsetDateTime,
 )
@@ -36,7 +42,9 @@ data class AcceptInviteRequest(
     @field:NotBlank @field:Size(max = 50) val displayName: String,
     @field:NotBlank @field:Email @field:Size(max = 254) val email: String,
     @field:NotBlank val password: String,
-    @field:Pattern(regexp = "nl|en") val uiLang: String = "nl",
+    @field:Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+    @field:Pattern(regexp = "nl|en")
+    val uiLang: String = "nl",
 )
 
 @RestController
@@ -44,6 +52,7 @@ data class AcceptInviteRequest(
 class InviteController(
     private val invites: InviteService,
     private val currentUsers: CurrentUsers,
+    private val users: UserDirectory,
 ) {
     @GetMapping("/invites/{token}")
     @Operation(
@@ -54,7 +63,8 @@ class InviteController(
         @PathVariable token: String,
     ): InvitePreview {
         val (invite, group) = invites.preview(token)
-        return InvitePreview(group, invite.forExistingUser, invite.expiresAt)
+        val inviter = users.refs(listOf(invite.createdBy)).single()
+        return InvitePreview(group, invite.email, inviter, invite.forExistingUser, invite.expiresAt)
     }
 
     @PostMapping("/invites/{token}/accept")
@@ -87,14 +97,14 @@ data class Invite(
     val forExistingUser: Boolean,
     val createdAt: OffsetDateTime,
     val expiresAt: OffsetDateTime,
-    val status: String,
+    val status: InviteStatus,
 )
 
 data class CreateInviteRequest(
     val groupId: Long? = null,
     /** When set, the link is mailed there. */
     @field:Email @field:Size(max = 254) val email: String? = null,
-    val forExistingUser: Boolean = false,
+    @field:Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED) val forExistingUser: Boolean = false,
 )
 
 @RestController
@@ -150,6 +160,6 @@ class AdminInviteController(
             forExistingUser = invite.forExistingUser,
             createdAt = invite.createdAt,
             expiresAt = invite.expiresAt,
-            status = invite.status(OffsetDateTime.now(clock)).code,
+            status = invite.status(OffsetDateTime.now(clock)),
         )
 }

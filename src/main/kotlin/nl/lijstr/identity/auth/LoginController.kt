@@ -1,6 +1,7 @@
 package nl.lijstr.identity.auth
 
 import io.swagger.v3.oas.annotations.Operation
+import io.swagger.v3.oas.annotations.media.Schema
 import io.swagger.v3.oas.annotations.tags.Tag
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
@@ -22,7 +23,7 @@ import org.springframework.web.bind.annotation.RestController
 data class LoginRequest(
     @field:NotBlank val login: String,
     @field:NotBlank val password: String,
-    val rememberMe: Boolean = false,
+    @field:Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED) val rememberMe: Boolean = false,
 )
 
 @RestController

@@ -46,12 +46,16 @@ class InviteIntegrationTest : IntegrationTest() {
         val preview = browser.get("/api/v1/invites/${tokenOf(invite)}")
         assertEquals(slug, preview.body["group"]["slug"].asString())
         assertFalse(preview.body["forExistingUser"].asBoolean())
+        assertEquals(address, preview.body["email"].asString())
+        assertEquals("Ada Admin", preview.body["invitedBy"]["displayName"].asString())
 
         val accepted = browser.post("/api/v1/invites/${tokenOf(invite)}/accept", newAccount())
 
         assertEquals(200, accepted.status, accepted.toString())
         assertEquals(slug, accepted.body["groups"][0]["slug"].asString())
         assertEquals(emptyList(), accepted.body["permissions"].values().toList())
+        // Public by default, like the old site.
+        assertTrue(accepted.body["profilePublic"].asBoolean())
         assertEquals(200, browser.get("/api/v1/me").status)
         val listed =
             admin.get("/api/v1/admin/invites").body.values().first {
