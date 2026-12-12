@@ -49,6 +49,8 @@ data class SeriesOp(
     /** Progress text, see `Progress.text`. */
     val t: String?,
     val pct: Int,
+    /** Episodes seen; "X is N verder" is the difference. */
+    val seen: Int,
     val tier: Tier,
     val st: ShowStatus?,
     val bars: List<Bar>,
@@ -203,7 +205,7 @@ class SeriesLists(
     }
 
     /** List ops per title for [userIds]: only people with anything on the show. */
-    private fun ops(
+    fun ops(
         userIds: Collection<Long>,
         titleIds: Collection<Long>,
         membersOnly: Boolean,
@@ -241,6 +243,7 @@ class SeriesLists(
             d = activity?.atZoneSameInstant(AMSTERDAM)?.toLocalDate(),
             t = person.progress.text,
             pct = person.progress.pct,
+            seen = person.progress.seen,
             tier = person.progress.tier,
             st = person.progress.status,
             bars = bars,

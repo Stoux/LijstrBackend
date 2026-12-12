@@ -144,5 +144,33 @@ class ShowPagesIntegrationTest : IntegrationTest() {
         )
     }
 
+    @Test
+    fun `profile series, off-list shows for the owner only`() {
+        val me = viewer()
+        val kim = viewer()
+        val (groupId, _) = fixtures.group(members = arrayOf(me, kim))
+        val listed = fixtures.show("Op de lijst", listOf(2), 0, 0, "ended", groupId)
+        val unlisted = fixtures.show("Alleen van mij", listOf(3))
+        val api = loggedIn(me)
+        api.put("/api/v1/shows/${listed.id}/seasons", mapOf("states" to listOf(mapOf("n" to 1, "state" to "all"))))
+        api.post("/api/v1/episodes/${unlisted.ep(1, 1)}/checkin")
+
+        val own = api.get("/api/v1/users/${me.username}/shows")
+        val kims = loggedIn(kim).get("/api/v1/users/${me.username}/shows")
+
+        assertEquals(200, own.status, "$own")
+        assertEquals(
+            setOf(listed.id, unlisted.id),
+            own.body["shows"]
+                .values()
+                .map { it["id"].asLong() }
+                .toSet(),
+        )
+        assertEquals(3, own.body["stats"]["episodes"].asInt())
+        assertEquals(1, own.body["stats"]["finished"].asInt())
+        assertEquals(listOf(listed.id), kims.body["shows"].values().map { it["id"].asLong() })
+        assertEquals(404, client().get("/api/v1/users/${me.username}/shows").status)
+    }
+
     private fun tools.jackson.databind.JsonNode.single() = values().single()
 }

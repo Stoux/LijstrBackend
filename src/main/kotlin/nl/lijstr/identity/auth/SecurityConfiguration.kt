@@ -185,6 +185,7 @@ class SecurityConfiguration {
                 HttpMethod.GET to "/api/v1/titles/{id}/timeline",
                 HttpMethod.GET to "/api/v1/titles/{id}/comments",
                 HttpMethod.GET to "/api/v1/users/{username}/films",
+                HttpMethod.GET to "/api/v1/users/{username}/shows",
                 HttpMethod.GET to "/api/v1/groups/{slug}/shows",
                 HttpMethod.GET to "/api/v1/shows/{id}",
                 HttpMethod.GET to "/api/v1/shows/{id}/seasons/{n}",
