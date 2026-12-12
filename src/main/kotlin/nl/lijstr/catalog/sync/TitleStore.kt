@@ -1,6 +1,7 @@
 package nl.lijstr.catalog.sync
 
 import nl.lijstr.catalog.Lang
+import nl.lijstr.catalog.TitleKind
 import nl.lijstr.platform.jooq.Tables.CREDIT
 import nl.lijstr.platform.jooq.Tables.EPISODE
 import nl.lijstr.platform.jooq.Tables.PERSON
@@ -38,6 +39,16 @@ class TitleStore(
             writeSeasons(db, id, snapshot.seasons)
             id
         }
+
+    fun find(
+        kind: TitleKind,
+        tmdbId: Long,
+    ): Long? =
+        dsl
+            .select(TITLE.ID)
+            .from(TITLE)
+            .where(TITLE.KIND.eq(kind.db), TITLE.TMDB_ID.eq(tmdbId.toInt()))
+            .fetchOne(TITLE.ID)
 
     /** Sets the Dutch title only where TMDB has none (the stored one is still the original title). */
     fun fallbackDutchTitle(

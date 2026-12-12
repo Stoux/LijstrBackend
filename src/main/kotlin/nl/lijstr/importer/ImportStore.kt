@@ -78,8 +78,10 @@ class ImportStore(
                 APP_USER.EMAIL,
                 APP_USER.PASSWORD_HASH,
                 APP_USER.CREATED_AT,
+                APP_USER.PROFILE_PUBLIC,
             ),
             plan.users.map {
+                // Public like on the old site (Leon, 12 Dec), set explicitly so a column default can't change it.
                 listOf(
                     it.id,
                     it.username,
@@ -87,6 +89,7 @@ class ImportStore(
                     it.email,
                     it.passwordHash,
                     it.createdAt.orNow(),
+                    true,
                 )
             },
         )

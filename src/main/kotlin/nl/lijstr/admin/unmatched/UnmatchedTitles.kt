@@ -1,6 +1,7 @@
 package nl.lijstr.admin.unmatched
 
 import nl.lijstr.catalog.CatalogSync
+import nl.lijstr.catalog.TitleKind
 import nl.lijstr.platform.error.ApiException
 import nl.lijstr.platform.error.ErrorCode
 import nl.lijstr.platform.jooq.Tables.COMMENT
@@ -63,7 +64,7 @@ class UnmatchedTitles(
         adminId: Long,
     ): Pair<UnmatchedTitleRecord, Attached?> {
         val row = find(id)
-        val titleId = sync.syncMovie(tmdbId) ?: throw ApiException(ErrorCode.NOT_FOUND)
+        val titleId = sync.ensureTitle(TitleKind.MOVIE, tmdbId)
         if (row.resolvedTitleId != null) {
             // Picking the same title again is a no-op; another title would need the opinions moved.
             if (row.resolvedTitleId == titleId) return row to null

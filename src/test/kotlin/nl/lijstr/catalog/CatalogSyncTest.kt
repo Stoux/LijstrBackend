@@ -2,6 +2,7 @@ package nl.lijstr.catalog
 
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import nl.lijstr.TestcontainersConfiguration
 import nl.lijstr.catalog.external.ExternalApiConfiguration
 import nl.lijstr.catalog.external.fixture
@@ -15,6 +16,8 @@ import nl.lijstr.catalog.external.tmdb.TmdbSeason
 import nl.lijstr.catalog.external.tmdb.TmdbShow
 import nl.lijstr.catalog.sync.GenreStore
 import nl.lijstr.catalog.sync.TitleStore
+import nl.lijstr.platform.error.ApiException
+import nl.lijstr.platform.error.ErrorCode
 import nl.lijstr.platform.jooq.Tables.CREDIT
 import nl.lijstr.platform.jooq.Tables.EPISODE
 import nl.lijstr.platform.jooq.Tables.GENRE
@@ -24,6 +27,7 @@ import nl.lijstr.platform.jooq.Tables.TITLE_PROVIDER
 import nl.lijstr.platform.jooq.Tables.TITLE_TEXT
 import org.jooq.DSLContext
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.annotation.Import
@@ -119,6 +123,17 @@ class CatalogSyncTest(
     @Test
     fun `unknown TMDB id is null`() {
         assertNull(sync.syncMovie(1))
+    }
+
+    @Test
+    fun `ensureTitle reuses what's there and pulls in what isn't`() {
+        val show = sync.ensureTitle(TitleKind.SHOW, 95396)
+        assertEquals(show, sync.ensureTitle(TitleKind.SHOW, 95396))
+        // Other tests in this class may have stored it already; either way TMDB is asked at most once.
+        verify(atMost = 1) { tmdb.show(95396) }
+        assertEquals(sync.ensureTitle(TitleKind.MOVIE, 406), sync.ensureTitle(TitleKind.MOVIE, 406))
+        val error = assertThrows<ApiException> { sync.ensureTitle(TitleKind.MOVIE, 1) }
+        assertEquals(ErrorCode.NOT_FOUND, error.errorCode)
     }
 
     @Test

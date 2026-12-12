@@ -93,6 +93,7 @@ class LegacyImporterTest(
         assertEquals("anna", anna.username)
         assertEquals("\$2a\$10\$fixturefixturefixturefixtureAAAA", anna.passwordHash)
         assertNull(anna.deactivatedAt)
+        assertEquals(true, anna.profilePublic)
         assertEquals(
             "cees",
             dsl

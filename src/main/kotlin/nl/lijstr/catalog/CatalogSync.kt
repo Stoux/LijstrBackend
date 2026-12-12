@@ -6,6 +6,8 @@ import nl.lijstr.catalog.sync.GenreSnapshot
 import nl.lijstr.catalog.sync.GenreStore
 import nl.lijstr.catalog.sync.TitleStore
 import nl.lijstr.catalog.sync.TmdbMapper
+import nl.lijstr.platform.error.ApiException
+import nl.lijstr.platform.error.ErrorCode
 import org.springframework.stereotype.Service
 import java.time.LocalDate
 import java.time.ZoneId
@@ -40,6 +42,21 @@ class CatalogSync(
         ensureGenres(snapshot.genres)
         return store.upsert(snapshot, preferredId)
     }
+
+    /**
+     * The catalog id for a TMDB title, pulling it in when it's new (shows get the cheap pass; the
+     * episode job fills episodes). Throws `not_found` when TMDB doesn't know the id.
+     */
+    fun ensureTitle(
+        kind: TitleKind,
+        tmdbId: Long,
+    ): Long =
+        store.find(kind, tmdbId)
+            ?: when (kind) {
+                TitleKind.MOVIE -> syncMovie(tmdbId)
+                TitleKind.SHOW -> syncShow(tmdbId)
+            }
+            ?: throw ApiException(ErrorCode.NOT_FOUND)
 
     /** The old Lijstr Dutch title, used only when TMDB has no Dutch title. */
     fun fallbackDutchTitle(
