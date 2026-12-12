@@ -21,15 +21,23 @@ class JobRuns(
     fun record(
         name: String,
         job: () -> Map<String, Any>,
+    ): Map<String, Any>? = complete(begin(name), name, job)
+
+    /** The `running` row for a run about to start; [complete] finishes it. */
+    fun begin(name: String): Long =
+        dsl
+            .insertInto(JOB_RUN)
+            .set(JOB_RUN.JOB, name)
+            .set(JOB_RUN.STATUS, "running")
+            .returning(JOB_RUN.ID)
+            .fetchSingle()
+            .id!!
+
+    fun complete(
+        id: Long,
+        name: String,
+        job: () -> Map<String, Any>,
     ): Map<String, Any>? {
-        val id =
-            dsl
-                .insertInto(JOB_RUN)
-                .set(JOB_RUN.JOB, name)
-                .set(JOB_RUN.STATUS, "running")
-                .returning(JOB_RUN.ID)
-                .fetchSingle()
-                .id
         // A failing job must never take the scheduler down; the error is kept for the admin list.
         return runCatching(job)
             .onSuccess { summary ->
