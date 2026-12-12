@@ -1,12 +1,14 @@
 package nl.lijstr.catalog.jobs
 
 import nl.lijstr.catalog.TitleKind
+import nl.lijstr.catalog.TitlesRefreshed
 import nl.lijstr.catalog.external.tvmaze.TvmazeClient
 import nl.lijstr.catalog.sync.RefreshTier
 import nl.lijstr.platform.jooq.Tables.EPISODE
 import nl.lijstr.platform.jooq.Tables.SEASON
 import nl.lijstr.platform.jooq.Tables.TITLE
 import org.jooq.DSLContext
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Component
 import java.time.ZoneOffset
 
@@ -18,6 +20,7 @@ import java.time.ZoneOffset
 class TvmazeJob(
     private val dsl: DSLContext,
     private val tvmaze: TvmazeClient,
+    private val events: ApplicationEventPublisher,
 ) {
     fun run(): Map<String, Any> {
         val shows =
@@ -28,6 +31,7 @@ class TvmazeJob(
                 .fetch()
         var mapped = 0
         var updated = 0
+        val changed = mutableSetOf<Long>()
         shows.forEach { show ->
             val tvmazeId =
                 show.value3()?.toLong() ?: show.value2()?.let { tvmaze.lookupByImdb(it) }?.id?.also {
@@ -38,8 +42,11 @@ class TvmazeJob(
                         .execute()
                     mapped++
                 }
-            if (tvmazeId != null) updated += applyDates(show.value1()!!, tvmazeId)
+            val episodes = tvmazeId?.let { applyDates(show.value1()!!, it) } ?: 0
+            if (episodes > 0) changed += show.value1()!!
+            updated += episodes
         }
+        if (changed.isNotEmpty()) events.publishEvent(TitlesRefreshed(changed))
         return mapOf("shows" to shows.size, "mapped" to mapped, "episodes" to updated)
     }
 

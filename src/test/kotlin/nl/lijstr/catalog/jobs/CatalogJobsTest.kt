@@ -5,6 +5,7 @@ import io.mockk.mockk
 import io.mockk.slot
 import nl.lijstr.TestcontainersConfiguration
 import nl.lijstr.catalog.CatalogSync
+import nl.lijstr.catalog.TitlesRefreshed
 import nl.lijstr.catalog.external.ExternalApiConfiguration
 import nl.lijstr.catalog.external.fixture
 import nl.lijstr.catalog.external.imdb.ImdbDatasets
@@ -61,7 +62,8 @@ class CatalogJobsTest(
 ) {
     private val mapper = ExternalApiConfiguration.snakeCaseMapper()
     private val tmdb = mockk<TmdbClient>(relaxed = true)
-    private val sync = CatalogSync(tmdb, store, genres)
+    private val events = mutableListOf<Any>()
+    private val sync = CatalogSync(tmdb, store, genres) { events += it }
     private val haine = mapper.readValue(fixture("tmdb/movie-406.json"), TmdbMovie::class.java)
     private val severance = mapper.readValue(fixture("tmdb/tv-95396.json"), TmdbShow::class.java)
 
@@ -122,7 +124,7 @@ class CatalogJobsTest(
             ratings.captured(ImdbRating("tt11650328", BigDecimal("8.0"), 9_000))
             ratings.captured(ImdbRating("tt9999999", BigDecimal("5.0"), 10))
         }
-        val job = ImdbRatingsJob(dsl, datasets)
+        val job = ImdbRatingsJob(dsl, datasets) { events += it }
 
         assertEquals(mapOf("episodeIds" to 1, "titles" to 1, "episodes" to 1, "history" to 2), job.run())
         // A move under 0.1 updates the value without history; the next one of 0.1 writes history.
@@ -157,7 +159,7 @@ class CatalogJobsTest(
                 )
             }
         }
-        val job = MdbListJob(dsl, client)
+        val job = MdbListJob(dsl, client) { events += it }
 
         val first = job.run()
         assertEquals(2, first["looked"])
@@ -195,9 +197,16 @@ class CatalogJobsTest(
                 TvmazeEpisode(1, 1, 1, airdate = "2022-02-18", airtime = "", airstamp = "2022-02-18T12:00:00+00:00"),
                 TvmazeEpisode(2, 1, null, airdate = "2022-01-01"),
             )
-        val job = TvmazeJob(dsl, client)
+        val job = TvmazeJob(dsl, client) { events += it }
 
         assertEquals(mapOf("shows" to 1, "mapped" to 1, "episodes" to 1), job.run())
+        assertEquals(
+            1,
+            events
+                .filterIsInstance<TitlesRefreshed>()
+                .single()
+                .titleIds.size,
+        )
         assertEquals(mapOf("shows" to 1, "mapped" to 0, "episodes" to 0), job.run())
         val pilot =
             dsl

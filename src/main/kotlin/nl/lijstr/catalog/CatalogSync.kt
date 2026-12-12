@@ -8,6 +8,7 @@ import nl.lijstr.catalog.sync.TitleStore
 import nl.lijstr.catalog.sync.TmdbMapper
 import nl.lijstr.platform.error.ApiException
 import nl.lijstr.platform.error.ErrorCode
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Service
 import java.time.LocalDate
 import java.time.ZoneId
@@ -19,6 +20,7 @@ class CatalogSync(
     private val tmdb: TmdbClient,
     private val store: TitleStore,
     private val genreStore: GenreStore,
+    private val events: ApplicationEventPublisher,
 ) {
     private val knownGenres: MutableSet<Int> = ConcurrentHashMap.newKeySet()
 
@@ -40,7 +42,7 @@ class CatalogSync(
         val movie = tmdb.movie(tmdbId) ?: return null
         val snapshot = TmdbMapper.movie(movie, today())
         ensureGenres(snapshot.genres)
-        return store.upsert(snapshot, preferredId)
+        return store.upsert(snapshot, preferredId).also(::refreshed)
     }
 
     /**
@@ -69,7 +71,7 @@ class CatalogSync(
         val show = tmdb.show(tmdbId) ?: return null
         val snapshot = TmdbMapper.show(show, today())
         ensureGenres(snapshot.genres)
-        return store.upsert(snapshot)
+        return store.upsert(snapshot).also(::refreshed)
     }
 
     /** Full seasons and episodes of a show already in the catalog. */
@@ -80,7 +82,10 @@ class CatalogSync(
     ) {
         val seasons = tmdb.seasons(tmdbId, seasonNumbers)
         store.upsertEpisodes(titleId, TmdbMapper.episodes(seasons))
+        refreshed(titleId)
     }
+
+    private fun refreshed(titleId: Long) = events.publishEvent(TitlesRefreshed(setOf(titleId)))
 
     /** TMDB search hits for the unmatched list: id, title and year. */
     fun movieCandidates(

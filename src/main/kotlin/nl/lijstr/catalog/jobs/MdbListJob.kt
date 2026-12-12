@@ -1,6 +1,7 @@
 package nl.lijstr.catalog.jobs
 
 import nl.lijstr.catalog.TitleKind
+import nl.lijstr.catalog.TitlesRefreshed
 import nl.lijstr.catalog.external.mdblist.MdbListClient
 import nl.lijstr.catalog.external.mdblist.MdbListKind
 import nl.lijstr.catalog.external.mdblist.MdbListQuotaException
@@ -9,6 +10,7 @@ import nl.lijstr.platform.jooq.Tables.SCORE_HISTORY
 import nl.lijstr.platform.jooq.Tables.TITLE
 import org.jooq.DSLContext
 import org.jooq.impl.DSL
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Component
 import java.math.BigDecimal
 import java.time.Clock
@@ -24,6 +26,7 @@ import java.time.OffsetDateTime
 class MdbListJob(
     private val dsl: DSLContext,
     private val mdblist: MdbListClient,
+    private val events: ApplicationEventPublisher,
 ) {
     internal var clock: Clock = Clock.systemUTC()
 
@@ -76,6 +79,7 @@ class MdbListJob(
                         )
                     changed += store(chunk, scores.associateBy { it.tmdbId }, now)
                     looked += chunk.size
+                    events.publishEvent(TitlesRefreshed(chunk.map { it.id }.toSet()))
                 }
             }
         } catch (_: MdbListQuotaException) {

@@ -137,13 +137,27 @@ class TmdbClientTest {
     }
 
     @Test
-    fun `person credits are cached`() {
+    fun `a person with credits is cached`() {
         mock.server
-            .expect(once(), requestTo(startsWith("https://tmdb.test/3/person/1003944/combined_credits")))
-            .andRespond(withSuccess(fixture("tmdb/person-credits.json"), MediaType.APPLICATION_JSON))
-        val credits = assertNotNull(client.personCredits(1003944, TmdbClient.EN))
-        assertEquals(credits, client.personCredits(1003944, TmdbClient.EN))
-        assertTrue(credits.cast.isNotEmpty())
+            .expect(once(), requestTo(startsWith("https://tmdb.test/3/person/1925?")))
+            .andExpect(queryParam("append_to_response", "combined_credits"))
+            .andRespond(withSuccess(fixture("tmdb/person-1925.json"), MediaType.APPLICATION_JSON))
+        val person = assertNotNull(client.person(1925, TmdbClient.NL))
+        assertEquals(person, client.person(1925, TmdbClient.NL))
+        assertEquals("Vincent Cassel", person.name)
+        assertTrue(person.combinedCredits.cast.any { it.id == 406L && it.mediaType == "movie" })
+        mock.server.verify()
+    }
+
+    @Test
+    fun `shelves are cached per path and language`() {
+        mock.server
+            .expect(once(), requestTo(startsWith("https://tmdb.test/3/trending/movie/week?")))
+            .andExpect(queryParam("region", "NL"))
+            .andRespond(withSuccess(fixture("tmdb/trending-movie.json"), MediaType.APPLICATION_JSON))
+        val shelf = client.shelf("trending/movie/week", TmdbClient.NL)
+        assertEquals(shelf, client.shelf("trending/movie/week", TmdbClient.NL))
+        assertEquals(4, shelf.results.size)
         mock.server.verify()
     }
 

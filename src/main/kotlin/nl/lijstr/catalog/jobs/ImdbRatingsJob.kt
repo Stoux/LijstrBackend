@@ -1,6 +1,7 @@
 package nl.lijstr.catalog.jobs
 
 import nl.lijstr.catalog.TitleKind
+import nl.lijstr.catalog.TitlesRefreshed
 import nl.lijstr.catalog.external.imdb.ImdbDatasets
 import nl.lijstr.catalog.external.imdb.ImdbRating
 import nl.lijstr.platform.jooq.Tables.EPISODE
@@ -9,6 +10,7 @@ import nl.lijstr.platform.jooq.Tables.SEASON
 import nl.lijstr.platform.jooq.Tables.TITLE
 import org.jooq.DSLContext
 import org.jooq.Query
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Component
 import java.math.BigDecimal
 
@@ -21,6 +23,7 @@ import java.math.BigDecimal
 class ImdbRatingsJob(
     private val dsl: DSLContext,
     private val datasets: ImdbDatasets,
+    private val events: ApplicationEventPublisher,
 ) {
     fun run(): Map<String, Any> {
         val episodeIds = matchEpisodes()
@@ -86,10 +89,12 @@ class ImdbRatingsJob(
         var titleCount = 0
         var episodeCount = 0
         var historyCount = 0
+        val changed = mutableSetOf<Long>()
         datasets.ratings { r ->
             val known = titles[r.imdbId] ?: episodes[r.imdbId] ?: return@ratings
             if (known.rating?.compareTo(r.rating) == 0 && known.votes == r.votes) return@ratings
             queries += update(known, r)
+            changed += known.titleId
             if (known.episodeId == null) titleCount++ else episodeCount++
             if (known.rating == null || (known.rating - r.rating).abs() >= MOVE) {
                 queries += history(known, r.rating)
@@ -97,6 +102,7 @@ class ImdbRatingsJob(
             }
         }
         execute(queries)
+        if (changed.isNotEmpty()) events.publishEvent(TitlesRefreshed(changed))
         return Triple(titleCount, episodeCount, historyCount)
     }
 

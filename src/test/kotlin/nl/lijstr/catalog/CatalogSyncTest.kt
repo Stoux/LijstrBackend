@@ -47,7 +47,8 @@ class CatalogSyncTest(
 ) {
     private val mapper = ExternalApiConfiguration.snakeCaseMapper()
     private val tmdb = mockk<TmdbClient>()
-    private val sync = CatalogSync(tmdb, store, genres)
+    private val events = mutableListOf<Any>()
+    private val sync = CatalogSync(tmdb, store, genres) { events += it }
 
     init {
         every { tmdb.enabled } returns true
@@ -63,6 +64,7 @@ class CatalogSyncTest(
     fun `stores a movie under the preferred id and keeps it on refresh`() {
         val id = assertNotNull(sync.syncMovie(406, preferredId = 1406))
         assertEquals(1406L, id)
+        assertEquals(listOf<Any>(TitlesRefreshed(setOf(id))), events)
         assertEquals(id, sync.syncMovie(406, preferredId = 9999))
 
         val title = dsl.selectFrom(TITLE).where(TITLE.ID.eq(id)).fetchSingle()

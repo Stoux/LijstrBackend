@@ -18,7 +18,7 @@ class TmdbClient(
     private val apiKey: String,
 ) {
     private val searchCache: Cache<String, TmdbPage<TmdbListItem>> = liveCache()
-    private val personCache: Cache<String, TmdbPersonCredits> = liveCache()
+    private val personCache: Cache<String, TmdbPerson> = liveCache()
 
     val enabled: Boolean get() = apiKey.isNotBlank()
 
@@ -99,14 +99,36 @@ class TmdbClient(
             } ?: TmdbPage()
         }
 
-    fun personCredits(
+    /** A person with their full filmography (`combined_credits`), cached; null for an unknown id. */
+    fun person(
         personId: Long,
         language: String,
-    ): TmdbPersonCredits? =
+    ): TmdbPerson? =
         personCache.getIfPresent("$language|$personId")
-            ?: call<TmdbPersonCredits> {
-                it.path("/person/{id}/combined_credits").queryParam("language", language).build(personId)
+            ?: call<TmdbPerson> {
+                it
+                    .path("/person/{id}")
+                    .queryParam("language", language)
+                    .queryParam("append_to_response", "combined_credits")
+                    .build(personId)
             }?.also { personCache.put("$language|$personId", it) }
+
+    /** A TMDB list such as `trending/movie/week` or `movie/upcoming`, NL region, cached. */
+    fun shelf(
+        path: String,
+        language: String,
+        page: Int = 1,
+    ): TmdbPage<TmdbListItem> =
+        searchCache.get("shelf|$path|$language|$page") {
+            call {
+                it
+                    .path("/$path")
+                    .queryParam("language", language)
+                    .queryParam("region", "NL")
+                    .queryParam("page", page)
+                    .build()
+            } ?: TmdbPage()
+        }
 
     fun genres(
         kind: TmdbKind,
@@ -156,8 +178,15 @@ enum class TmdbKind(
     SHOW("tv"),
 }
 
-data class TmdbPersonCredits(
+data class TmdbPerson(
     val id: Long,
+    val name: String,
+    val biography: String? = null,
+    val profilePath: String? = null,
+    val combinedCredits: TmdbPersonCredits = TmdbPersonCredits(),
+)
+
+data class TmdbPersonCredits(
     val cast: List<TmdbListItem> = emptyList(),
     val crew: List<TmdbListItem> = emptyList(),
 )
