@@ -18,6 +18,10 @@ class PasswordCheck(
     private val passwordEncoder: PasswordEncoder,
     private val attempts: LoginAttempts,
 ) {
+    /**
+     * The rate limit is checked first, so during a lockout even the right password gets
+     * `rate_limited`: answering differently would tell a guesser they hit it.
+     */
     fun verify(
         rawLogin: String,
         password: String,
@@ -34,6 +38,31 @@ class PasswordCheck(
             throw ApiException(ErrorCode.INVALID_CREDENTIALS)
         }
         return user
+    }
+
+    /**
+     * The current password of a logged-in [user] (changing the password or e-mail). Wrong guesses
+     * count in the same per-account bucket as logins, so a stolen session can't brute-force it.
+     */
+    fun verifyCurrent(
+        user: UserAccount,
+        password: String?,
+        ip: String,
+    ) {
+        val hash = user.passwordHash ?: return
+        attempts.checkLogin(user.username, user.id, ip)
+        val current = password.orEmpty()
+        if (!PasswordPolicy.fitsBcrypt(current) || !passwordEncoder.matches(current, hash)) {
+            attempts.record(
+                AttemptKind.LOGIN,
+                user.username,
+                user.id,
+                ip,
+                success = false,
+                reason = "bad_current_password",
+            )
+            throw ApiException(ErrorCode.INVALID_CREDENTIALS)
+        }
     }
 
     private companion object {

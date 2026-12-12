@@ -41,6 +41,9 @@ enum class ErrorCode(
     TOKEN_INVALID("token_invalid", HttpStatus.BAD_REQUEST, "Link invalid or expired"),
     INVITE_INVALID("invite_invalid", HttpStatus.BAD_REQUEST, "Invite invalid"),
 
+    // Changing the e-mail of a passkey-only account needs a login of the last 10 minutes.
+    REAUTH_REQUIRED("reauth_required", HttpStatus.FORBIDDEN, "Log in again first"),
+
     // Integrations: the server didn't answer or refused the key; the user isn't linked on Seerr.
     CONNECTION_FAILED("connection_failed", HttpStatus.BAD_REQUEST, "Server connection failed"),
     NOT_MAPPED("not_mapped", HttpStatus.BAD_REQUEST, "No linked server account"),

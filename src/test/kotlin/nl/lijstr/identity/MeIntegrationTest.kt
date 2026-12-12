@@ -1,5 +1,6 @@
 package nl.lijstr.identity
 
+import nl.lijstr.identity.auth.SessionLogin
 import nl.lijstr.support.IntegrationTest
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
@@ -23,7 +24,13 @@ class MeIntegrationTest : IntegrationTest() {
         val response =
             client.patch(
                 "/api/v1/me",
-                mapOf("displayName" to "Nieuwe Naam", "email" to newEmail, "uiLang" to "en", "profilePublic" to true),
+                mapOf(
+                    "displayName" to "Nieuwe Naam",
+                    "email" to newEmail,
+                    "uiLang" to "en",
+                    "profilePublic" to true,
+                    "currentPassword" to user.password,
+                ),
             )
 
         assertEquals(200, response.status, response.toString())
@@ -32,14 +39,77 @@ class MeIntegrationTest : IntegrationTest() {
         assertEquals("en", response.body["uiLang"].asString())
         assertTrue(response.body["profilePublic"].asBoolean())
         assertEquals("security_email_changed", mail.to(user.email).last().tag)
+        assertEquals("security_email_now_yours", mail.to(newEmail).last().tag)
+    }
+
+    @Test
+    fun `an e-mail change needs the current password, or a fresh login without one`() {
+        val user = fixtures.user()
+        val client = loggedIn(user)
+        val newEmail = "nieuw-${System.nanoTime()}@lijstr.test"
+
+        val missing = client.patch("/api/v1/me", mapOf("email" to newEmail))
+        val wrong = client.patch("/api/v1/me", mapOf("email" to newEmail, "currentPassword" to "fout"))
+        val nameOnly = client.patch("/api/v1/me", mapOf("displayName" to "Mag Zonder"))
+        db.execute("update app_user set password_hash = null where id = ${user.id}")
+        val fresh = client.patch("/api/v1/me", mapOf("email" to newEmail))
+        // A login long ago: the session no longer knows when it authenticated.
+        db.execute(
+            "delete from spring_session_attributes a using spring_session s " +
+                "where a.session_primary_id = s.primary_id and s.principal_name = '${user.username}' " +
+                "and a.attribute_name = '${SessionLogin.AUTHENTICATED_AT_ATTRIBUTE}'",
+        )
+        val stale = client.patch("/api/v1/me", mapOf("email" to "ander-$newEmail"))
+
+        assertEquals("invalid_credentials", missing.errorCode())
+        assertEquals("invalid_credentials", wrong.errorCode())
+        assertEquals(200, nameOnly.status)
+        assertEquals(200, fresh.status, fresh.toString())
+        assertEquals(403, stale.status)
+        assertEquals("reauth_required", stale.errorCode())
+    }
+
+    @Test
+    fun `current password guesses share the login lockout`() {
+        val user = fixtures.user()
+        val client = loggedIn(user)
+
+        repeat(5) {
+            client.post(
+                "/api/v1/me/password",
+                mapOf(
+                    "currentPassword" to "fout-$it",
+                    "newPassword" to "nieuw-genoeg",
+                ),
+            )
+        }
+        val locked =
+            client.post(
+                "/api/v1/me/password",
+                mapOf(
+                    "currentPassword" to user.password,
+                    "newPassword" to "nieuw-genoeg",
+                ),
+            )
+
+        assertEquals("rate_limited", locked.errorCode())
+        assertEquals("rate_limited", client().login(user.username, user.password).errorCode())
     }
 
     @Test
     fun `an e-mail address in use by someone else is refused`() {
         val other = fixtures.user()
-        val client = loggedIn(fixtures.user())
+        val user = fixtures.user()
+        val client = loggedIn(user)
 
-        val response = client.patch("/api/v1/me", mapOf("email" to other.email.uppercase()))
+        val response =
+            client.patch(
+                "/api/v1/me",
+                mapOf(
+                    "email" to other.email.uppercase(),
+                    "currentPassword" to user.password,
+                ),
+            )
 
         assertEquals(409, response.status)
         assertEquals("email_taken", response.errorCode())

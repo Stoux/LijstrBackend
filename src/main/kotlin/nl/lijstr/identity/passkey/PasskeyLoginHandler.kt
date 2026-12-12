@@ -59,6 +59,7 @@ class PasskeyLoginHandler(
             reason = "passkey",
         )
         if (request.getParameter("rememberMe").toBoolean()) sessionLogin.rememberMe(request)
+        sessionLogin.markAuthenticated(request)
         sessionLogin.rotateCsrfToken(request, response)
         users.touchLastSeen(user.id, OffsetDateTime.now(clock))
         problems.writeJson(response, meService.me(user.id))

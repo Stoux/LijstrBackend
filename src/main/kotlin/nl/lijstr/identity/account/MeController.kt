@@ -1,6 +1,7 @@
 package nl.lijstr.identity.account
 
 import io.swagger.v3.oas.annotations.Operation
+import io.swagger.v3.oas.annotations.media.Schema
 import io.swagger.v3.oas.annotations.tags.Tag
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.validation.Valid
@@ -10,6 +11,7 @@ import jakarta.validation.constraints.Pattern
 import jakarta.validation.constraints.Size
 import nl.lijstr.identity.CurrentUsers
 import nl.lijstr.identity.Me
+import nl.lijstr.identity.auth.PasswordCheck
 import nl.lijstr.identity.auth.SessionLogin
 import nl.lijstr.identity.mail.IdentityMails
 import nl.lijstr.identity.mail.SecurityChange
@@ -30,6 +32,12 @@ data class UpdateMeRequest(
     @field:Email @field:Size(max = 254) val email: String? = null,
     @field:Pattern(regexp = "nl|en") val uiLang: String? = null,
     val profilePublic: Boolean? = null,
+    @field:Schema(
+        description =
+            "Needed to change the e-mail of an account with a password; passkey-only accounts " +
+                "need a login of the last 10 minutes instead (else 403 reauth_required)",
+    )
+    val currentPassword: String? = null,
 )
 
 data class ChangePasswordRequest(
@@ -45,6 +53,7 @@ class MeController(
     private val users: UserRepository,
     private val meService: MeService,
     private val passwordEncoder: PasswordEncoder,
+    private val passwordCheck: PasswordCheck,
     private val sessionLogin: SessionLogin,
     private val mails: IdentityMails,
 ) {
@@ -57,12 +66,17 @@ class MeController(
     @Operation(operationId = "updateMe", summary = "Change your own profile")
     fun update(
         @Valid @RequestBody body: UpdateMeRequest,
+        request: HttpServletRequest,
     ): Me {
         val user = users.findById(currentUsers.require().id) ?: throw ApiException(ErrorCode.UNAUTHENTICATED)
         val email = body.email?.trim()?.takeIf { !it.equals(user.email, ignoreCase = true) }
+        if (email != null) requireReauth(user, body.currentPassword, request)
         if (email != null && users.emailTaken(email, exceptUserId = user.id)) throw ApiException(ErrorCode.EMAIL_TAKEN)
         users.updateProfile(user.id, body.displayName?.trim(), email, body.uiLang, body.profilePublic)
-        if (email != null) mails.securityNotice(user, SecurityChange.EMAIL_CHANGED, email, to = user.email)
+        if (email != null) {
+            mails.securityNotice(user, SecurityChange.EMAIL_CHANGED, email, to = user.email)
+            mails.securityNotice(user, SecurityChange.EMAIL_NOW_YOURS, to = email)
+        }
         return meService.me(user.id)
     }
 
@@ -74,16 +88,23 @@ class MeController(
         request: HttpServletRequest,
     ) {
         val user = users.findById(currentUsers.require().id) ?: throw ApiException(ErrorCode.UNAUTHENTICATED)
-        val hash = user.passwordHash
-        if (hash != null) {
-            val current = body.currentPassword.orEmpty()
-            if (!PasswordPolicy.fitsBcrypt(current) || !passwordEncoder.matches(current, hash)) {
-                throw ApiException(ErrorCode.INVALID_CREDENTIALS)
-            }
-        }
+        passwordCheck.verifyCurrent(user, body.currentPassword, request.remoteAddr)
         PasswordPolicy.check(body.newPassword)
         users.updatePasswordHash(user.id, passwordEncoder.encode(body.newPassword)!!)
         sessionLogin.endOtherSessions(user.username, request)
         mails.securityNotice(user, SecurityChange.PASSWORD_CHANGED)
+    }
+
+    // An open session alone isn't enough to move the account to another address.
+    private fun requireReauth(
+        user: UserAccount,
+        currentPassword: String?,
+        request: HttpServletRequest,
+    ) {
+        if (user.passwordHash != null) {
+            passwordCheck.verifyCurrent(user, currentPassword, request.remoteAddr)
+        } else if (!sessionLogin.recentlyAuthenticated(request)) {
+            throw ApiException(ErrorCode.REAUTH_REQUIRED)
+        }
     }
 }
