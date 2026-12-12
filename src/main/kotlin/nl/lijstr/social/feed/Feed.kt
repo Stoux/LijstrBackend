@@ -9,6 +9,7 @@ import nl.lijstr.groups.permission.ViewedGroup
 import nl.lijstr.groups.permission.VisibilityService
 import nl.lijstr.identity.CurrentUsers
 import nl.lijstr.identity.UserDirectory
+import nl.lijstr.identity.UserGroupsLookup
 import nl.lijstr.identity.UserRef
 import nl.lijstr.platform.error.ApiException
 import nl.lijstr.platform.error.ErrorCode
@@ -58,21 +59,21 @@ class Feed(
 ) {
     fun page(
         viewer: Long,
-        group: ViewedGroup,
+        groups: List<ViewedGroup>,
         types: List<String>?,
         before: Cursor?,
         limit: Int,
     ): FeedPage {
-        val visible = rows.read(viewer, group, FeedRows.kinds(types), before to null, limit, lang(viewer))
+        val visible = rows.read(viewer, groups, FeedRows.kinds(types), before to null, limit, lang(viewer))
         return FeedPage(items.of(viewer, visible), visible.last?.toString())
     }
 
     fun summary(
         viewer: Long,
-        group: ViewedGroup,
+        groups: List<ViewedGroup>,
     ): FeedSummary {
         val since = OffsetDateTime.now(clock).minus(WEEK)
-        val visible = rows.read(viewer, group, FeedRows.kinds(null), null to since, SUMMARY_MAX, lang(viewer))
+        val visible = rows.read(viewer, groups, FeedRows.kinds(null), null to since, SUMMARY_MAX, lang(viewer))
         val week = visible.rows
         val counts = week.groupingBy { FeedRows.typeOf(it.kind) ?: it.kind }.eachCount()
         val refs = users.refs(week.map { it.actorId }.toSet()).associateBy { it.id }
@@ -126,12 +127,13 @@ class Feed(
 class FeedController(
     private val feed: Feed,
     private val visibility: VisibilityService,
+    private val groups: UserGroupsLookup,
     private val currentUsers: CurrentUsers,
 ) {
     @GetMapping("/feed")
-    @Operation(operationId = "feed", summary = "A group's activity, newest first, bundled")
+    @Operation(operationId = "feed", summary = "Activity in all your groups (or one), newest first, bundled, once each")
     fun feed(
-        @RequestParam group: String,
+        @Parameter(description = "Only this group (slug)") @RequestParam(required = false) group: String?,
         @Parameter(description = "`next` of the page before") @RequestParam(required = false) before: String?,
         @Parameter(
             description = "Filter chips: ratings, reviews, watching, episodes, comments, wish, added, lists, members",
@@ -141,24 +143,34 @@ class FeedController(
         @RequestParam(defaultValue = "40") limit: Int,
     ): FeedPage {
         val viewer = currentUsers.require().id
-        return feed.page(viewer, member(viewer, group), types, Cursor.parse(before), limit.coerceIn(1, LIMIT_MAX))
+        return feed.page(viewer, scope(viewer, group), types, Cursor.parse(before), limit.coerceIn(1, LIMIT_MAX))
     }
 
     @GetMapping("/feed/summary")
-    @Operation(operationId = "feedSummary", summary = "The feed's side panel: this week in the group")
+    @Operation(operationId = "feedSummary", summary = "The feed's side panel: this week in your groups (or one)")
     fun summary(
-        @RequestParam group: String,
+        @Parameter(description = "Only this group (slug)") @RequestParam(required = false) group: String?,
     ): FeedSummary {
         val viewer = currentUsers.require().id
-        return feed.summary(viewer, member(viewer, group))
+        return feed.summary(viewer, scope(viewer, group))
     }
 
-    /** The feed is for members only. */
-    private fun member(
+    /** Your groups, or the one asked for; the feed is for members only. */
+    private fun scope(
         viewer: Long,
-        slug: String,
-    ): ViewedGroup =
-        visibility.visibleGroup(viewer, slug)?.takeIf { it.member } ?: throw ApiException(ErrorCode.NOT_FOUND)
+        slug: String?,
+    ): List<ViewedGroup> =
+        if (slug == null) {
+            groups.groupsOf(viewer).mapNotNull {
+                visibility.visibleGroup(viewer, it.slug)?.takeIf { group ->
+                    group.member
+                }
+            }
+        } else {
+            listOf(
+                visibility.visibleGroup(viewer, slug)?.takeIf { it.member } ?: throw ApiException(ErrorCode.NOT_FOUND),
+            )
+        }
 
     private companion object {
         const val LIMIT_MAX = 100

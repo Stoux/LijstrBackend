@@ -48,6 +48,53 @@ class SocialIntegrationTest : IntegrationTest() {
     }
 
     @Test
+    fun `one feed over all your groups shows each thing once, a group filter narrows it`() {
+        val me = fixtures.user()
+        val kim = fixtures.user()
+        val bas = fixtures.user()
+        val (_, home) = fixtures.group(members = arrayOf(me, kim))
+        val (_, club) = fixtures.group(members = arrayOf(me, kim, bas))
+        val film = fixtures.movie("Overal")
+        val other = fixtures.movie("Alleen club")
+        loggedIn(kim).post(
+            "/api/v1/titles/$film/log",
+            mapOf(
+                "mode" to "new",
+                "rating" to mapOf("s" to 8.0, "review" to "Ja"),
+            ),
+        )
+        loggedIn(bas).post(
+            "/api/v1/titles/$other/log",
+            mapOf(
+                "mode" to "new",
+                "rating" to mapOf("s" to 6.0, "review" to "Mwah"),
+            ),
+        )
+        loggedIn(kim).post("/api/v1/groups/$home/titles/$other", null)
+        val api = loggedIn(me)
+
+        val all =
+            api
+                .get("/api/v1/feed")
+                .body["items"]
+                .values()
+                .toList()
+        val onlyHome =
+            api
+                .get("/api/v1/feed?group=$home")
+                .body["items"]
+                .values()
+                .toList()
+
+        assertEquals(listOf("group_title_added", "review", "review"), all.map { it["kind"].asString() })
+        assertEquals(home, all[0]["group"]["slug"].asString())
+        assertEquals(listOf(bas.id, kim.id), all.drop(1).map { it["actor"]["id"].asLong() })
+        assertEquals(listOf(kim.id, kim.id), onlyHome.map { it["actor"]["id"].asLong() })
+        assertEquals(2, api.get("/api/v1/feed/summary").body["week"]["ratings"].asInt())
+        assertEquals(2, api.get("/api/v1/feed/summary?group=$club").body["counts"]["reviews"].asInt())
+    }
+
+    @Test
     fun `an edit keeps the feed line, adding a review turns it into one, and deleting the rating drops it`() {
         val me = fixtures.user()
         val kim = fixtures.user()

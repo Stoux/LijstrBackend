@@ -153,19 +153,15 @@ class DigestBuilder(
         texts: DigestTexts,
     ): List<String> {
         val lang = Lang.of(users.uiLang(userId))
-        val visible = groups.groupsOf(userId).mapNotNull { visibility.visibleGroup(userId, it.slug) }
-        val highlights =
-            visible
-                .flatMap { group ->
-                    val read = rows.read(userId, group, HIGHLIGHT_KINDS, null to since, GROUP_ROWS, lang)
-                    items.of(userId, read.copy(rows = read.rows.filter { it.actorId != userId }))
-                }.distinctBy { it.id }
-                .sortedByDescending { it.at }
-                .take(LINES)
-        val added =
-            visible.sumOf { group ->
-                rows.read(userId, group, setOf(GROUP_TITLE_ADDED), null to since, GROUP_ROWS, lang).rows.size
+        val mine =
+            groups.groupsOf(userId).mapNotNull {
+                visibility.visibleGroup(userId, it.slug)?.takeIf { group ->
+                    group.member
+                }
             }
+        val read = rows.read(userId, mine, HIGHLIGHT_KINDS, null to since, GROUP_ROWS, lang)
+        val highlights = items.of(userId, read.copy(rows = read.rows.filter { it.actorId != userId })).take(LINES)
+        val added = rows.read(userId, mine, setOf(GROUP_TITLE_ADDED), null to since, GROUP_ROWS, lang).rows.size
         return highlights.map { texts.highlight(it) } + listOfNotNull(texts.added(added).takeIf { added > 0 })
     }
 

@@ -5,6 +5,7 @@ import nl.lijstr.catalog.Catalog
 import nl.lijstr.catalog.EpisodeRef
 import nl.lijstr.catalog.FilmMeta
 import nl.lijstr.catalog.TitleKind
+import nl.lijstr.identity.GroupRef
 import nl.lijstr.identity.UserDirectory
 import nl.lijstr.identity.UserRef
 import nl.lijstr.opinions.CommentBrief
@@ -84,6 +85,8 @@ data class FeedItem(
     val rating: FeedRating?,
     val comment: FeedComment?,
     val list: FeedList?,
+    /** Group news (title added, member joined, group list item): which group. */
+    val group: GroupRef? = null,
     /** Beyond your progress: hidden behind "Toch lezen". */
     val gated: Boolean,
     val reactions: List<Reaction>,
@@ -116,6 +119,7 @@ class FeedItems(
                 ratings = reads.ratings(visible.rows.mapNotNull { it.ratingId }, viewer),
                 comments = reads.comments(visible.rows.mapNotNull { it.commentId }, viewer),
                 gated = reads.gated(viewer, visible.rows.mapNotNull { spot(it, seasons[it.id]) }),
+                groups = visible.groups,
             )
         return groups.mapNotNull { group -> item(group, rows, context) }
     }
@@ -162,6 +166,7 @@ class FeedItems(
         val ratings: Map<Long, RatingBrief>,
         val comments: Map<Long, CommentBrief>,
         val gated: Set<Spot>,
+        val groups: Map<Long, GroupRef>,
     ) {
         fun item(row: ActivityRecord): FeedItem? {
             val actor = actors[row.actorId] ?: return null
@@ -180,6 +185,7 @@ class FeedItems(
                 rating = rating?.let { FeedRating(it.id, it.s, it.review, it.spoiler, it.prev) },
                 comment = comment?.let { FeedComment(it.id, it.bodyMd, it.spoiler, it.parentId) },
                 list = row.listId?.let { FeedList(it, listName(row)) },
+                group = row.groupId?.let(groups::get),
                 gated = spot(row, season) in gated,
                 reactions = rating?.reactions ?: comment?.reactions ?: emptyList(),
                 replies = rating?.replies ?: comment?.replies ?: 0,

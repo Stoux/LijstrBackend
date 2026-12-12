@@ -7,6 +7,7 @@ import nl.lijstr.catalog.TitleKind
 import nl.lijstr.groups.permission.ContentKind
 import nl.lijstr.groups.permission.ViewedGroup
 import nl.lijstr.groups.permission.VisibilityService
+import nl.lijstr.identity.GroupRef
 import nl.lijstr.platform.jooq.Tables.ACTIVITY
 import nl.lijstr.platform.jooq.tables.records.ActivityRecord
 import org.jooq.DSLContext
@@ -35,11 +36,13 @@ data class VisibleRows(
     val titles: Map<Long, FilmMeta>,
     /** The last row read, visible or not, to page on. */
     val last: Cursor?,
+    /** The groups read, for group news. */
+    val groups: Map<Long, GroupRef> = emptyMap(),
 )
 
 /**
  * Who sees what, decided at read time: activity on a title by members whose films or shows the
- * viewer sees through the group (deactivated people's history stays), group news of this group.
+ * viewer sees through a group (deactivated people's history stays), and news of those groups.
  */
 @Component
 class FeedRows(
@@ -47,37 +50,48 @@ class FeedRows(
     private val visibility: VisibilityService,
     private val catalog: Catalog,
 ) {
+    /**
+     * One feed over [groups]: a title row shows once when its actor is visible for that kind of
+     * title in any of them; group news shows for each of those groups.
+     */
     fun read(
         viewer: Long,
-        group: ViewedGroup,
+        groups: List<ViewedGroup>,
         kinds: Set<String>,
         window: Pair<Cursor?, OffsetDateTime?>,
         limit: Int,
         lang: Lang,
     ): VisibleRows {
-        val groupId = group.ref.id
         val films =
-            if (group.moviesEnabled) {
-                visibility.historyOwners(
-                    viewer,
-                    ContentKind.MOVIES,
-                    groupId,
-                )
-            } else {
-                emptySet()
+            groups
+                .filter {
+                    it.moviesEnabled
+                }.flatMap { visibility.historyOwners(viewer, ContentKind.MOVIES, it.ref.id) }
+                .toSet()
+        val shows =
+            groups
+                .filter {
+                    it.showsEnabled
+                }.flatMap { visibility.historyOwners(viewer, ContentKind.SHOWS, it.ref.id) }
+                .toSet()
+        val news =
+            groups.map {
+                ACTIVITY.GROUP_ID
+                    .eq(
+                        it.ref.id,
+                    ).and(ACTIVITY.ACTOR_ID.`in`(visibility.visibleMembers(viewer, it.ref.id)))
             }
-        val shows = if (group.showsEnabled) visibility.historyOwners(viewer, ContentKind.SHOWS, groupId) else emptySet()
-        val members = visibility.visibleMembers(viewer, groupId)
+        val byId = groups.associateBy { it.ref.id }
         val (before, since) = window
         val rows =
             db
                 .selectFrom(ACTIVITY)
                 .where(
                     DSL.or(
-                        ACTIVITY.GROUP_ID.eq(groupId).and(ACTIVITY.ACTOR_ID.`in`(members)),
-                        ACTIVITY.GROUP_ID.isNull.and(ACTIVITY.TITLE_ID.isNotNull).and(
-                            ACTIVITY.ACTOR_ID.`in`(films + shows),
-                        ),
+                        news +
+                            ACTIVITY.GROUP_ID.isNull.and(ACTIVITY.TITLE_ID.isNotNull).and(
+                                ACTIVITY.ACTOR_ID.`in`(films + shows),
+                            ),
                     ),
                     ACTIVITY.KIND.`in`(kinds),
                     before?.let { DSL.row(ACTIVITY.AT, ACTIVITY.ID).lt(it.at, it.id) } ?: DSL.noCondition(),
@@ -92,7 +106,7 @@ class FeedRows(
                 when {
                     row.titleId == null -> true
                     title == null -> false
-                    row.groupId != null -> enabled(group, title.kind)
+                    row.groupId != null -> byId[row.groupId]?.let { enabled(it, title.kind) } == true
                     title.kind == TitleKind.SHOW -> row.actorId in shows
                     else -> row.actorId in films
                 }
@@ -101,6 +115,7 @@ class FeedRows(
             visible,
             titles,
             rows.lastOrNull()?.let { Cursor(it.at, it.id) }.takeIf { rows.size == limit },
+            byId.mapValues { it.value.ref },
         )
     }
 
