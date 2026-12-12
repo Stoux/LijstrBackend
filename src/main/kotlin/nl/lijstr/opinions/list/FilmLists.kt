@@ -70,7 +70,8 @@ data class OpenCounts(
 /** The viewer's own part: small, never cached. */
 data class FilmOverlay(
     val version: String,
-    val mine: List<Op>,
+    /** Your op per title id. */
+    val mine: Map<Long, Op>,
     val pins: List<Long>,
     val open: OpenCounts,
     val filled: Filled,
@@ -105,6 +106,21 @@ class FilmLists(
         return SnapshotView(key) { cache.get(key) { build(group, version, lang) } }
     }
 
+    /**
+     * The [n] most recently added rows, for a first paint before the full snapshot: cut from the
+     * cached snapshot when there is one, else built for just those titles.
+     */
+    fun head(
+        group: ViewedGroup,
+        lang: Lang,
+        n: Int,
+    ): FilmSnapshot {
+        val version = versions.of(group.ref.id)
+        val key = "films-${group.ref.id}-$version-${if (group.member) "m" else "p"}-${lang.code}"
+        val full = cache.getIfPresent(key) ?: build(group, version, lang, n)
+        return full.copy(rows = full.rows.sortedByDescending { it.addedAt }.take(n))
+    }
+
     fun overlay(
         group: ViewedGroup,
         viewer: Long,
@@ -113,8 +129,9 @@ class FilmLists(
         val mine =
             opinions
                 .read(titles.map { it.titleId }, listOf(viewer), membersOnly = true)
-                .ops.values
-                .flatten()
+                .ops
+                .mapNotNull { (id, ops) -> ops.firstOrNull()?.let { id to it } }
+                .toMap()
         val buckets = Outstanding.buckets(titles)
         return FilmOverlay(
             version = versions.of(group.ref.id),
@@ -164,8 +181,11 @@ class FilmLists(
         group: ViewedGroup,
         version: String,
         lang: Lang,
+        head: Int? = null,
     ): FilmSnapshot {
-        val all = groupLists.titles(group.ref.id)
+        val listed = groupLists.titles(group.ref.id)
+        // Shows share the group list: take a margin so enough films are left after filtering.
+        val all = head?.let { n -> listed.sortedByDescending { it.addedAt }.take(n * HEAD_MARGIN) } ?: listed
         val listMeta = catalog.listMeta(all.map { it.titleId }, lang)
         val meta = listMeta.titles.filterValues { it.kind == TitleKind.MOVIE }
         val entries = all.filter { it.titleId in meta }
@@ -210,6 +230,7 @@ class FilmLists(
 
     private companion object {
         const val CACHED = 32L
+        const val HEAD_MARGIN = 3
         val AMSTERDAM: ZoneId = ZoneId.of("Europe/Amsterdam")
     }
 }

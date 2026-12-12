@@ -80,19 +80,30 @@ class FilmListController(
     fun snapshot(
         @PathVariable slug: String,
         @Parameter(description = "Text language when logged out (nl/en)") @RequestParam(required = false) lang: String?,
+        @Parameter(description = "Only the N (at most 200) most recently added rows, without ETag: the first paint")
+        @RequestParam(required = false)
+        head: Int?,
         request: WebRequest,
     ): ResponseEntity<FilmSnapshot> {
         val viewer = currentUsers.current()?.id
         val group = group(viewer, slug)
-        val view = films.snapshot(group, users.langFor(viewer, lang))
+        val language = users.langFor(viewer, lang)
+        if (head != null) {
+            val rows = films.head(group, language, head.coerceIn(1, HEAD_MAX))
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(rows)
+        }
+        val view = films.snapshot(group, language)
         // Weak: Tomcat won't gzip a response with a strong ETag, and the snapshot is big.
         val etag = "W/\"${view.etag}\""
-        if (request.checkNotModified(etag)) return ResponseEntity.status(NOT_MODIFIED).eTag(etag).build()
-        return ResponseEntity
-            .ok()
-            .eTag(etag)
-            .cacheControl(CacheControl.noCache().cachePrivate())
-            .body(view.snapshot())
+        return if (request.checkNotModified(etag)) {
+            ResponseEntity.status(NOT_MODIFIED).eTag(etag).build()
+        } else {
+            ResponseEntity
+                .ok()
+                .eTag(etag)
+                .cacheControl(CacheControl.noCache().cachePrivate())
+                .body(view.snapshot())
+        }
     }
 
     @GetMapping("/groups/{slug}/films/me")
@@ -191,5 +202,6 @@ class FilmListController(
     private companion object {
         const val NOT_MODIFIED = 304
         const val CREATED = 201
+        const val HEAD_MAX = 200
     }
 }
