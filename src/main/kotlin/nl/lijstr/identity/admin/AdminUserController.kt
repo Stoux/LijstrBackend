@@ -1,0 +1,156 @@
+package nl.lijstr.identity.admin
+
+import io.swagger.v3.oas.annotations.Operation
+import io.swagger.v3.oas.annotations.media.Schema
+import io.swagger.v3.oas.annotations.tags.Tag
+import jakarta.validation.Valid
+import jakarta.validation.constraints.Email
+import jakarta.validation.constraints.NotBlank
+import jakarta.validation.constraints.Pattern
+import jakarta.validation.constraints.Size
+import nl.lijstr.identity.AccountRequest
+import nl.lijstr.identity.Accounts
+import nl.lijstr.identity.CurrentUsers
+import nl.lijstr.identity.GroupRef
+import nl.lijstr.identity.Permission
+import nl.lijstr.identity.USERNAME_PATTERN
+import nl.lijstr.identity.UserGroupsLookup
+import nl.lijstr.identity.account.UserAccount
+import nl.lijstr.identity.account.UserRepository
+import nl.lijstr.identity.auth.SessionLogin
+import nl.lijstr.platform.error.ApiException
+import nl.lijstr.platform.error.ErrorCode
+import org.springframework.http.HttpStatus
+import org.springframework.transaction.annotation.Transactional
+import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PatchMapping
+import org.springframework.web.bind.annotation.PathVariable
+import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.ResponseStatus
+import org.springframework.web.bind.annotation.RestController
+import java.time.Clock
+import java.time.OffsetDateTime
+
+data class AdminUser(
+    val id: Long,
+    val username: String,
+    val displayName: String,
+    val email: String,
+    val permissions: List<Permission>,
+    val deactivated: Boolean,
+    val deactivatedAt: OffsetDateTime?,
+    val createdAt: OffsetDateTime,
+    val lastSeenAt: OffsetDateTime?,
+    val hasPassword: Boolean,
+    val passkeyCount: Int,
+    val groups: List<GroupRef>,
+)
+
+data class CreateUserRequest(
+    @field:NotBlank @field:Pattern(regexp = USERNAME_PATTERN) val username: String,
+    @field:NotBlank @field:Size(max = 50) val displayName: String,
+    @field:NotBlank @field:Email @field:Size(max = 254) val email: String,
+    /** Optional: without one the user sets it through a password reset. */
+    val password: String? = null,
+    @field:Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED) val permissions: List<Permission> = emptyList(),
+    @field:Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+    @field:Pattern(regexp = "nl|en")
+    val uiLang: String = "nl",
+)
+
+data class UpdateUserRequest(
+    val permissions: List<Permission>? = null,
+    val deactivated: Boolean? = null,
+)
+
+@RestController
+@Tag(name = "admin")
+class AdminUserController(
+    private val currentUsers: CurrentUsers,
+    private val users: UserRepository,
+    private val accounts: Accounts,
+    private val groups: UserGroupsLookup,
+    private val sessionLogin: SessionLogin,
+    private val clock: Clock,
+) {
+    @GetMapping("/admin/users")
+    @Operation(operationId = "adminListUsers")
+    fun list(): List<AdminUser> {
+        currentUsers.requirePermission(Permission.ADMIN)
+        val all = users.findAll()
+        val permissions = users.permissionsOf(all.map { it.id })
+        return all.map { it.toAdmin(permissions[it.id].orEmpty()) }
+    }
+
+    @PostMapping("/admin/users")
+    @ResponseStatus(HttpStatus.CREATED)
+    @Transactional
+    @Operation(operationId = "adminCreateUser")
+    fun create(
+        @Valid @RequestBody body: CreateUserRequest,
+    ): AdminUser {
+        val admin = currentUsers.requirePermission(Permission.ADMIN)
+        val id =
+            accounts.create(
+                AccountRequest(body.username, body.displayName, body.email, body.password, body.uiLang),
+            )
+        users.replacePermissions(id, body.permissions.toSet(), admin.id)
+        return get(id)
+    }
+
+    @PatchMapping("/admin/users/{id}")
+    @Transactional
+    @Operation(
+        operationId = "adminUpdateUser",
+        summary = "Set permissions and (de)activate; deactivating ends their sessions",
+    )
+    fun update(
+        @PathVariable id: Long,
+        @RequestBody body: UpdateUserRequest,
+    ): AdminUser {
+        val admin = currentUsers.requirePermission(Permission.ADMIN)
+        val user = users.findById(id) ?: throw ApiException(ErrorCode.NOT_FOUND)
+        if (id == admin.id && (body.deactivated == true || body.permissions?.contains(Permission.ADMIN) == false)) {
+            throw ApiException(ErrorCode.BAD_REQUEST, "You can't lock yourself out", "self")
+        }
+        body.permissions?.let { users.replacePermissions(id, it.toSet(), admin.id) }
+        when (body.deactivated) {
+            true -> {
+                if (user.active) {
+                    users.setDeactivated(id, OffsetDateTime.now(clock))
+                    sessionLogin.endAllSessions(user.username)
+                }
+            }
+
+            false -> {
+                users.setDeactivated(id, null)
+            }
+
+            null -> {}
+        }
+        currentUsers.forget()
+        return get(id)
+    }
+
+    private fun get(id: Long): AdminUser {
+        val user = users.findById(id) ?: throw ApiException(ErrorCode.NOT_FOUND)
+        return user.toAdmin(users.permissionsOf(id))
+    }
+
+    private fun UserAccount.toAdmin(permissions: Set<Permission>) =
+        AdminUser(
+            id = id,
+            username = username,
+            displayName = displayName,
+            email = email,
+            permissions = permissions.sortedBy { it.ordinal },
+            deactivated = !active,
+            deactivatedAt = deactivatedAt,
+            createdAt = createdAt,
+            lastSeenAt = lastSeenAt,
+            hasPassword = passwordHash != null,
+            passkeyCount = users.passkeyCount(id),
+            groups = groups.groupsOf(id),
+        )
+}

@@ -28,6 +28,17 @@ enum class ErrorCode(
     UNSUPPORTED_MEDIA_TYPE("unsupported_media_type", HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Unsupported media type"),
     INTERNAL_ERROR("internal_error", HttpStatus.INTERNAL_SERVER_ERROR, "Internal error"),
     SERVICE_UNAVAILABLE("service_unavailable", HttpStatus.SERVICE_UNAVAILABLE, "Service unavailable"),
+
+    // Auth and account flows. 400 rather than 401/403 so the frontend's global 401/403 handling
+    // (session expired, forbidden page) doesn't kick in on a login form.
+    INVALID_CREDENTIALS("invalid_credentials", HttpStatus.BAD_REQUEST, "Invalid login or password"),
+    ACCOUNT_DEACTIVATED("account_deactivated", HttpStatus.BAD_REQUEST, "Account deactivated"),
+    RATE_LIMITED("rate_limited", HttpStatus.TOO_MANY_REQUESTS, "Too many attempts"),
+    WEAK_PASSWORD("weak_password", HttpStatus.BAD_REQUEST, "Password too weak"),
+    USERNAME_TAKEN("username_taken", HttpStatus.CONFLICT, "Username taken"),
+    EMAIL_TAKEN("email_taken", HttpStatus.CONFLICT, "E-mail address taken"),
+    TOKEN_INVALID("token_invalid", HttpStatus.BAD_REQUEST, "Link invalid or expired"),
+    INVITE_INVALID("invite_invalid", HttpStatus.BAD_REQUEST, "Invite invalid"),
     ;
 
     val type: URI get() = URI.create("$TYPE_BASE$code")

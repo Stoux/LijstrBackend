@@ -2,7 +2,6 @@ package nl.lijstr.catalog.jobs
 
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty
 import org.springframework.context.annotation.Configuration
-import org.springframework.scheduling.annotation.EnableScheduling
 import org.springframework.scheduling.annotation.Scheduled
 
 /**
@@ -10,7 +9,6 @@ import org.springframework.scheduling.annotation.Scheduled
  * prod, off under `local` unless `LIJSTR_JOBS_ENABLED=true`; the cron expressions are properties.
  */
 @Configuration(proxyBeanMethods = false)
-@EnableScheduling
 @ConditionalOnBooleanProperty("lijstr.jobs.enabled")
 class CatalogSchedule(
     private val runs: JobRuns,

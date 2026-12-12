@@ -31,7 +31,7 @@ class ProblemResponseWriter(
         accessDeniedException: AccessDeniedException,
     ) = write(request, response, ErrorCode.FORBIDDEN)
 
-    private fun write(
+    fun write(
         request: HttpServletRequest,
         response: HttpServletResponse,
         errorCode: ErrorCode,
@@ -40,5 +40,15 @@ class ProblemResponseWriter(
         response.status = errorCode.status.value()
         response.contentType = MediaType.APPLICATION_PROBLEM_JSON_VALUE
         jsonMapper.writeValue(response.outputStream, problem)
+    }
+
+    /** Plain JSON success body, for responses written outside MVC (passkey login). */
+    fun writeJson(
+        response: HttpServletResponse,
+        body: Any,
+    ) {
+        response.status = HttpServletResponse.SC_OK
+        response.contentType = MediaType.APPLICATION_JSON_VALUE
+        jsonMapper.writeValue(response.outputStream, body)
     }
 }

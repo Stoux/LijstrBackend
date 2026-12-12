@@ -1,5 +1,15 @@
 root = true
 
-# Same limit as detekt's MaxLineLength, so ktlintFormat never joins lines past it.
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+indent_style = space
+indent_size = 4
+
 [*.{kt,kts}]
+# Same limit as detekt's MaxLineLength, so ktlintFormat wraps what detekt would flag.
 max_line_length = 120
+
+[*.{yml,yaml,json,md}]
+indent_size = 2

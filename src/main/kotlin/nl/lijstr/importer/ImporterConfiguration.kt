@@ -6,21 +6,20 @@ import org.slf4j.LoggerFactory
 import org.springframework.boot.ApplicationRunner
 import org.springframework.boot.SpringApplication
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty
-import org.springframework.boot.context.properties.ConfigurationProperties
-import org.springframework.boot.context.properties.EnableConfigurationProperties
+import org.springframework.boot.context.properties.bind.Binder
 import org.springframework.context.ApplicationContext
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.context.annotation.Profile
+import org.springframework.core.env.Environment
 import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.nio.file.Path
 import kotlin.system.exitProcess
 
 /**
- * Run the import once with
- * `./gradlew bootRun --args='--spring.profiles.active=local,import --lijstr.import.run=true'`.
+ * `lijstr.import.*`. Bound by hand in [ImporterConfiguration]: the app scans `@ConfigurationProperties`,
+ * and this module must leave no bean outside the import profile.
  */
-@ConfigurationProperties("lijstr.import")
 data class ImportProperties(
     val mysqlUrl: String = "jdbc:mysql://127.0.0.1:3306/lijstr",
     val mysqlUser: String = "root",
@@ -31,17 +30,21 @@ data class ImportProperties(
     val parallelism: Int = 16,
 )
 
-/** Every bean in this module carries `@Profile(IMPORT_PROFILE)`; `ImporterProfileTest` enforces it. */
+/**
+ * Every bean in this module carries `@Profile(IMPORT_PROFILE)`; `ImporterProfileTest` enforces it.
+ * Run the import once with
+ * `./gradlew bootRun --args='--spring.profiles.active=local,import --lijstr.import.run=true'`.
+ */
 @Configuration(proxyBeanMethods = false)
 @Profile(IMPORT_PROFILE)
-@EnableConfigurationProperties(ImportProperties::class)
 class ImporterConfiguration {
     @Bean
     fun legacyImporter(
-        properties: ImportProperties,
+        environment: Environment,
         sync: CatalogSync,
         dsl: DSLContext,
     ): LegacyImporter {
+        val properties = Binder.get(environment).bindOrCreate("lijstr.import", ImportProperties::class.java)
         val mapper = jacksonObjectMapper()
         return LegacyImporter(
             dump = { LegacyDump(properties.mysqlUrl, properties.mysqlUser, properties.mysqlPassword).read() },

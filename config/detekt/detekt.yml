@@ -1,0 +1,5 @@
+# Only the deviations from detekt's defaults (buildUponDefaultConfig).
+complexity:
+  TooManyFunctions:
+    # jOOQ repositories are one small function per query.
+    allowedFunctionsPerClass: 20

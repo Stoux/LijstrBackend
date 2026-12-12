@@ -1,0 +1,122 @@
+package nl.lijstr.groups.group
+
+import io.swagger.v3.oas.annotations.Operation
+import io.swagger.v3.oas.annotations.media.Schema
+import io.swagger.v3.oas.annotations.tags.Tag
+import jakarta.validation.Valid
+import jakarta.validation.constraints.NotBlank
+import jakarta.validation.constraints.Pattern
+import jakarta.validation.constraints.Size
+import nl.lijstr.identity.CurrentUsers
+import nl.lijstr.identity.Permission
+import nl.lijstr.identity.UserDirectory
+import nl.lijstr.platform.error.ApiException
+import nl.lijstr.platform.error.ErrorCode
+import org.springframework.http.HttpStatus
+import org.springframework.transaction.annotation.Transactional
+import org.springframework.web.bind.annotation.DeleteMapping
+import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PatchMapping
+import org.springframework.web.bind.annotation.PathVariable
+import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.PutMapping
+import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.ResponseStatus
+import org.springframework.web.bind.annotation.RestController
+
+private const val SLUG_PATTERN = "^[a-z0-9]+(-[a-z0-9]+)*$"
+
+data class CreateGroupRequest(
+    @field:NotBlank @field:Size(max = 60) val name: String,
+    @field:NotBlank @field:Size(max = 60) @field:Pattern(regexp = SLUG_PATTERN) val slug: String,
+    @field:Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED) val public: Boolean = false,
+    @field:Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED) val moviesEnabled: Boolean = true,
+    @field:Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED) val showsEnabled: Boolean = true,
+)
+
+data class UpdateGroupRequest(
+    @field:Size(min = 1, max = 60) val name: String? = null,
+    @field:Size(min = 1, max = 60) @field:Pattern(regexp = SLUG_PATTERN) val slug: String? = null,
+    val public: Boolean? = null,
+    val moviesEnabled: Boolean? = null,
+    val showsEnabled: Boolean? = null,
+)
+
+/** Only the site admin creates groups and manages membership. */
+@RestController
+@Tag(name = "admin")
+class AdminGroupController(
+    private val currentUsers: CurrentUsers,
+    private val groups: GroupRepository,
+    private val users: UserDirectory,
+    private val views: GroupViews,
+) {
+    @GetMapping("/admin/groups")
+    @Operation(operationId = "adminListGroups")
+    fun list(): List<Group> {
+        currentUsers.requirePermission(Permission.ADMIN)
+        return groups.findAll().map { views.view(it) }
+    }
+
+    @PostMapping("/admin/groups")
+    @ResponseStatus(HttpStatus.CREATED)
+    @Transactional
+    @Operation(operationId = "adminCreateGroup")
+    fun create(
+        @Valid @RequestBody body: CreateGroupRequest,
+    ): Group {
+        currentUsers.requirePermission(Permission.ADMIN)
+        if (groups.slugTaken(body.slug)) throw slugTaken()
+        val id =
+            groups.insert(
+                GroupChanges(body.name.trim(), body.slug, body.public, body.moviesEnabled, body.showsEnabled),
+            )
+        return view(id)
+    }
+
+    @PatchMapping("/admin/groups/{id}")
+    @Transactional
+    @Operation(operationId = "adminUpdateGroup")
+    fun update(
+        @PathVariable id: Long,
+        @Valid @RequestBody body: UpdateGroupRequest,
+    ): Group {
+        currentUsers.requirePermission(Permission.ADMIN)
+        groups.findById(id) ?: throw ApiException(ErrorCode.NOT_FOUND)
+        if (body.slug != null && groups.slugTaken(body.slug, exceptId = id)) throw slugTaken()
+        groups.update(
+            id,
+            GroupChanges(body.name?.trim(), body.slug, body.public, body.moviesEnabled, body.showsEnabled),
+        )
+        return view(id)
+    }
+
+    @PutMapping("/admin/groups/{id}/members/{userId}")
+    @Operation(operationId = "adminAddGroupMember")
+    fun addMember(
+        @PathVariable id: Long,
+        @PathVariable userId: Long,
+    ): Group {
+        currentUsers.requirePermission(Permission.ADMIN)
+        groups.findById(id) ?: throw ApiException(ErrorCode.NOT_FOUND)
+        if (!users.exists(userId)) throw ApiException(ErrorCode.NOT_FOUND)
+        groups.addMember(id, userId)
+        return view(id)
+    }
+
+    @DeleteMapping("/admin/groups/{id}/members/{userId}")
+    @Operation(operationId = "adminRemoveGroupMember")
+    fun removeMember(
+        @PathVariable id: Long,
+        @PathVariable userId: Long,
+    ): Group {
+        currentUsers.requirePermission(Permission.ADMIN)
+        groups.findById(id) ?: throw ApiException(ErrorCode.NOT_FOUND)
+        groups.removeMember(id, userId)
+        return view(id)
+    }
+
+    private fun view(id: Long) = views.view(groups.findById(id) ?: throw ApiException(ErrorCode.NOT_FOUND))
+
+    private fun slugTaken() = ApiException(ErrorCode.BAD_REQUEST, "Slug already in use", "slug_taken")
+}
