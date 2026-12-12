@@ -30,6 +30,16 @@ data class Run(
     val startedAt: OffsetDateTime,
 )
 
+/** One dated episode watch, for a diary. */
+data class EpisodeWatch(
+    val titleId: Long,
+    val episodeId: Long,
+    val at: OffsetDateTime,
+    val precision: WatchPrecision,
+    /** Set when it was part of a rewatch. */
+    val runId: Long?,
+)
+
 /**
  * Episode watches, bulk season states and rewatch runs. Watches stay on episode ids, so a
  * different episode order never touches them.
@@ -44,6 +54,25 @@ class EpisodeWatches(
         userIds: Collection<Long>,
         titleIds: Collection<Long>,
     ): Map<Pair<Long, Long>, ShowWatches> = collect(WATCH.RUN_ID.isNull, userIds, titleIds)
+
+    /** Dated episode watches of [userId] on [titleIds], newest first (at most [DIARY_MAX]). */
+    fun diary(
+        userId: Long,
+        titleIds: Collection<Long>,
+    ): List<EpisodeWatch> =
+        if (titleIds.isEmpty()) {
+            emptyList()
+        } else {
+            db
+                .selectFrom(WATCH)
+                .where(WATCH.USER_ID.eq(userId), WATCH.EPISODE_ID.isNotNull, WATCH.WATCHED_AT.isNotNull)
+                .and(WATCH.TITLE_ID.eq(DSL.any(*titleIds.toTypedArray())))
+                .orderBy(WATCH.WATCHED_AT.desc(), WATCH.ID.desc())
+                .limit(DIARY_MAX)
+                .fetch {
+                    EpisodeWatch(it.titleId, it.episodeId, it.watchedAt, WatchPrecision.of(it.precision), it.runId)
+                }
+        }
 
     /** Watches inside one rewatch run. */
     fun ofRun(run: Long): ShowWatches {
@@ -232,5 +261,9 @@ class EpisodeWatches(
             .mapValues { (_, rows) ->
                 ShowWatches(rows.map { it.value3() }.toSet(), rows.mapNotNull { it.value4() }.maxOrNull())
             }
+    }
+
+    private companion object {
+        const val DIARY_MAX = 2_000
     }
 }

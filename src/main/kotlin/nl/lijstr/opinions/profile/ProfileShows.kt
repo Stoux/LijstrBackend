@@ -19,11 +19,14 @@ import nl.lijstr.opinions.series.SeriesSchedule
 import nl.lijstr.opinions.series.ShowCatalogReads
 import nl.lijstr.platform.error.ApiException
 import nl.lijstr.platform.error.ErrorCode
+import nl.lijstr.watching.EpisodeWatches
+import nl.lijstr.watching.WatchPrecision
 import nl.lijstr.watching.calculation.ShowStatus
 import nl.lijstr.watching.calculation.Tier
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.RestController
+import java.time.OffsetDateTime
 
 @JsonInclude(JsonInclude.Include.NON_NULL)
 data class ProfileShowStats(
@@ -52,6 +55,19 @@ data class ProfileShowsView(
     val user: ProfileUser,
     val stats: ProfileShowStats,
     val shows: List<ProfileShow>,
+    /** Dated episode watches on these shows, newest first. */
+    val diary: List<EpisodeDiaryEntry>,
+)
+
+data class EpisodeDiaryEntry(
+    /** The show. */
+    val id: Long,
+    val episodeId: Long,
+    val s: Int,
+    val e: Int,
+    val at: OffsetDateTime,
+    val precision: WatchPrecision,
+    val rewatch: Boolean,
 )
 
 /** Someone's series as the viewer may see them; same rules as profile films. */
@@ -66,6 +82,7 @@ class ProfileShows(
     private val catalog: Catalog,
     private val lists: SeriesLists,
     private val schedule: SeriesSchedule,
+    private val watches: EpisodeWatches,
 ) {
     @GetMapping("/users/{username}/shows")
     @Operation(operationId = "getProfileShows")
@@ -85,7 +102,7 @@ class ProfileShows(
                 .filterValues { it.kind == TitleKind.SHOW }
         val ops = lists.ops(listOf(access.owner), meta.keys, access.member).mapValues { it.value.single() }
         val reviews = profiles.reviews(access, ops.keys)
-        val shows =
+        val rows =
             ops
                 .mapNotNull { (id, op) ->
                     meta[id]?.let {
@@ -104,13 +121,40 @@ class ProfileShows(
         return ProfileShowsView(
             profiles.header(access, null),
             ProfileShowStats(
-                shows = shows.size,
-                watching = shows.count { it.op.st == ShowStatus.WATCHING },
-                finished = shows.count { it.op.tier == Tier.DONE },
-                episodes = shows.sumOf { it.op.seen },
-                avg = Scores.average(shows.mapNotNull { it.op.s })?.value,
+                shows = rows.size,
+                watching = rows.count { it.op.st == ShowStatus.WATCHING },
+                finished = rows.count { it.op.tier == Tier.DONE },
+                episodes = rows.sumOf { it.op.seen },
+                avg = Scores.average(rows.mapNotNull { it.op.s })?.value,
             ),
-            shows,
+            rows,
+            diary(access.owner, rows.map { it.id }),
         )
+    }
+
+    // "Keek S2E3": numbers in the show's effective order; episodes an episode group leaves out drop.
+    private fun diary(
+        owner: Long,
+        titleIds: List<Long>,
+    ): List<EpisodeDiaryEntry> {
+        val numbers =
+            shows
+                .skeletons(titleIds)
+                .values
+                .flatten()
+                .associateBy { it.id }
+        return watches.diary(owner, titleIds).mapNotNull { w ->
+            numbers[w.episodeId]?.let {
+                EpisodeDiaryEntry(
+                    w.titleId,
+                    w.episodeId,
+                    it.season,
+                    it.number,
+                    w.at,
+                    w.precision,
+                    w.runId != null,
+                )
+            }
+        }
     }
 }

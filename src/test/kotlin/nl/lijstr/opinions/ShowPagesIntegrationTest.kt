@@ -200,6 +200,11 @@ class ShowPagesIntegrationTest : IntegrationTest() {
         val ids = kims.body["shows"].values().associateBy { it["id"].asLong() }
         assertEquals(setOf(listed.id, tracked.id), ids.keys)
         assertEquals("Alleen voor leden", ids.getValue(listed.id)["review"].asString())
+        // Bulk season states write no dated watches: only the check-in is in the diary.
+        val diary = kims.body["diary"].values().single()
+        assertEquals(tracked.id, diary["id"].asLong())
+        assertEquals(listOf(1, 1), listOf(diary["s"].asInt(), diary["e"].asInt()))
+        assertEquals("exact", diary["precision"].asString())
         assertEquals(404, client().get("/api/v1/users/${me.username}/shows").status)
     }
 
