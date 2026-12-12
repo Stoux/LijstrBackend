@@ -67,6 +67,10 @@ management:
     health:
       probes:
         enabled: true
+  health:
+    # Prod sends through Postmark, so a dead SMTP host must not mark the app down.
+    mail:
+      enabled: false
   info:
     build:
       enabled: true
