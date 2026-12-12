@@ -129,7 +129,7 @@ class EpisodePages(
             seasonReviews(
                 others,
                 titleId,
-                shows.seasons(titleId).first { it.number == n }.id,
+                shows.seasons(titleId).firstOrNull { it.number == n }?.id,
                 group?.member == true,
             )
         return SeasonPage(
@@ -237,10 +237,10 @@ class EpisodePages(
     private fun seasonReviews(
         people: Set<Long>,
         titleId: Long,
-        seasonId: Long,
+        seasonId: Long?,
         member: Boolean,
     ): List<SeasonReview> {
-        if (people.isEmpty()) return emptyList()
+        if (people.isEmpty() || seasonId == null) return emptyList()
         val refs = users.refs(people).associateBy { it.id }
         return db
             .selectFrom(RATING)

@@ -192,14 +192,9 @@ class SeriesWrites(
         answer: Answer?,
         states: List<NewSeasonState>,
     ): MyShow {
-        val seasons = catalog.seasons(titleId).associateBy { it.number }
-        if (seasons.isEmpty()) throw ApiException(ErrorCode.NOT_FOUND)
-        states.forEach {
-            if (it.n !in seasons) bad("unknown_season", "Unknown season ${it.n}")
-            if (it.state == SeasonStateKind.UPTO && (it.upto ?: 0) < 1) bad("invalid_upto", "upto needs an episode")
-        }
+        val seasons = storedSeasons(titleId, states)
         return write(userId, titleId) {
-            states.forEach { watches.setSeasonState(userId, seasons.getValue(it.n).id, it.state, it.upto) }
+            states.forEach { watches.setSeasonState(userId, seasons.getValue(it.n), it.state, it.upto) }
             val state = store.stateForUpdate(userId, titleId)
             val seen = states.any { it.state == SeasonStateKind.ALL || it.state == SeasonStateKind.UPTO }
             val newAnswer = answer ?: if (seen) Answer.YES else null
@@ -223,8 +218,9 @@ class SeriesWrites(
     ): MyShow {
         val seasonId =
             season?.let { n ->
-                catalog.seasons(titleId).firstOrNull { it.number == n }?.id
-                    ?: throw ApiException(ErrorCode.NOT_FOUND)
+                val row =
+                    catalog.seasons(titleId).firstOrNull { it.number == n } ?: throw ApiException(ErrorCode.NOT_FOUND)
+                row.id ?: bad(NOT_STORED, "Season $n only exists in the episode group")
             }
         rating?.score?.let { if (!Scores.isValid(it)) bad("invalid_score", "Score 1.0-10.0") }
         if (catalog.info(listOf(titleId)).isEmpty()) bad("not_found", "Unknown show", ErrorCode.NOT_FOUND)
@@ -370,12 +366,28 @@ class SeriesWrites(
         return myShows.of(userId, titleId).copy(undo = token)
     }
 
+    /** Season number to stored season id, after checking every state in [states] can be kept. */
+    private fun storedSeasons(
+        titleId: Long,
+        states: List<NewSeasonState>,
+    ): Map<Int, Long> {
+        val all = catalog.seasons(titleId)
+        if (all.isEmpty()) throw ApiException(ErrorCode.NOT_FOUND)
+        val seasons = all.mapNotNull { s -> s.id?.let { s.number to it } }.toMap()
+        states.forEach {
+            if (all.none { s -> s.number == it.n }) bad("unknown_season", "Unknown season ${it.n}")
+            if (it.n !in seasons) bad(NOT_STORED, "Season ${it.n} only exists in the episode group")
+            if (it.state == SeasonStateKind.UPTO && (it.upto ?: 0) < 1) bad("invalid_upto", "upto needs an episode")
+        }
+        return seasons
+    }
+
     private fun snapshot(
         userId: Long,
         titleId: Long,
     ): Undo {
         val opinions = store.snapshot(userId, titleId)
-        val seasonIds = catalog.seasons(titleId).map { it.id }
+        val seasonIds = catalog.seasons(titleId).mapNotNull { it.id }
         val states = watches.seasonStates(listOf(userId), seasonIds)
         return Undo(userId, titleId) {
             store.restore(userId, titleId, opinions)
@@ -383,12 +395,6 @@ class SeriesWrites(
             states.forEach { watches.setSeasonState(userId, it.seasonId, it.kind, it.upto) }
         }
     }
-
-    private fun bad(
-        reason: String,
-        message: String,
-        code: ErrorCode = ErrorCode.BAD_REQUEST,
-    ): Nothing = throw ApiException(code, message, reason)
 
     private fun settable(code: String): ShowStatus =
         ShowStatus.of(code)?.takeIf { it != ShowStatus.ASKED }
@@ -410,5 +416,14 @@ class SeriesWrites(
         const val UNDO_MAX = 10_000L
         const val EMOJI_MAX = 16
         const val AUTO = "auto"
+
+        // A season an episode group adds beyond TMDB's own: nothing stored to hang a rating or state on.
+        const val NOT_STORED = "season_not_stored"
     }
 }
+
+private fun bad(
+    reason: String,
+    message: String,
+    code: ErrorCode = ErrorCode.BAD_REQUEST,
+): Nothing = throw ApiException(code, message, reason)

@@ -75,19 +75,17 @@ class CalendarFeeds(
         val stamp = OffsetDateTime.now(clock).withOffsetSameInstant(ZoneOffset.UTC).format(UTC)
         val events =
             items.flatMap { item ->
-                val name =
-                    item.ep.name
-                        ?.let { " · $it" }
-                        .orEmpty()
+                val ep = item.ep ?: return@flatMap emptyList()
+                val name = ep.name?.let { " · $it" }.orEmpty()
                 val start =
                     item.at?.let { "DTSTART:${it.withOffsetSameInstant(ZoneOffset.UTC).format(UTC)}" }
                         ?: "DTSTART;VALUE=DATE:${item.date.format(DateTimeFormatter.BASIC_ISO_DATE)}"
                 listOf(
                     "BEGIN:VEVENT",
-                    "UID:episode-${item.ep.id}@lijstr.nl",
+                    "UID:episode-${ep.id}@lijstr.nl",
                     "DTSTAMP:$stamp",
                     start,
-                    "SUMMARY:${escape("${item.show.title} S${item.ep.s}E${item.ep.e}$name")}",
+                    "SUMMARY:${escape("${item.show.title} S${ep.s}E${ep.e}$name")}",
                     "URL:${properties.link("/serie/${item.show.id}")}",
                     "END:VEVENT",
                 )

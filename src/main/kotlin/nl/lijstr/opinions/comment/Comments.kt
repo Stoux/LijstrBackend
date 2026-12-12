@@ -44,8 +44,10 @@ data class Comment(
 
 /** Whose thread: a person's entry on the title, or the title's discussion. */
 sealed interface Thread {
+    /** [season] set: the replies on their review of that season of a show. */
     data class Person(
         val userId: Long,
+        val season: Int? = null,
     ) : Thread
 
     data object Discussion : Thread
@@ -90,7 +92,7 @@ class Comments(
         val records =
             db
                 .selectFrom(COMMENT)
-                .where(COMMENT.TITLE_ID.eq(titleId), where(thread), COMMENT.AUTHOR_ID.`in`(visible))
+                .where(COMMENT.TITLE_ID.eq(titleId), where(titleId, thread), COMMENT.AUTHOR_ID.`in`(visible))
                 .and(if (group.member) DSL.noCondition() else COMMENT.VISIBILITY.eq("public"))
                 .orderBy(COMMENT.CREATED_AT, COMMENT.ID)
                 .fetch()
@@ -109,7 +111,7 @@ class Comments(
             when (thread) {
                 is Thread.Person -> {
                     requirePerson(author, thread.userId)
-                    latestRating(thread.userId, titleId)
+                    latestRating(thread.userId, titleId, seasonId(titleId, thread.season))
                 }
 
                 Thread.Discussion -> {
@@ -127,6 +129,7 @@ class Comments(
                 authorId = author
                 this.titleId = titleId
                 onUserId = (thread as? Thread.Person)?.userId
+                seasonId = (thread as? Thread.Person)?.let { seasonId(titleId, it.season) }
                 episodeId = (thread as? Thread.Episode)?.episodeId
                 this.ratingId = ratingId
                 parentId = comment.parentId
@@ -196,7 +199,7 @@ class Comments(
                     COMMENT.ID.eq(parentId),
                     COMMENT.TITLE_ID.eq(titleId),
                     COMMENT.PARENT_ID.isNull,
-                    where(thread),
+                    where(titleId, thread),
                 )
         if (!ok) throw ApiException(ErrorCode.BAD_REQUEST, "Replies go one level deep, in the discussion", "bad_parent")
     }
@@ -204,6 +207,7 @@ class Comments(
     private fun latestRating(
         userId: Long,
         titleId: Long,
+        seasonId: Long?,
     ): Long? =
         db
             .select(RATING.ID)
@@ -211,14 +215,33 @@ class Comments(
             .where(
                 RATING.USER_ID.eq(userId),
                 RATING.TITLE_ID.eq(titleId),
-                RATING.SEASON_ID.isNull,
+                if (seasonId == null) RATING.SEASON_ID.isNull else RATING.SEASON_ID.eq(seasonId),
                 RATING.LATEST.isTrue,
             ).fetchOne(RATING.ID)
 
-    private fun where(thread: Thread): Condition =
+    private fun seasonId(
+        titleId: Long,
+        season: Int?,
+    ): Long? =
+        season?.let { n ->
+            shows
+                .seasonNumbers(listOf(titleId))
+                .entries
+                .firstOrNull { it.value.second == n }
+                ?.key
+                ?: throw ApiException(ErrorCode.NOT_FOUND)
+        }
+
+    private fun where(
+        titleId: Long,
+        thread: Thread,
+    ): Condition =
         when (thread) {
             is Thread.Person -> {
-                COMMENT.ON_USER_ID.eq(thread.userId)
+                val seasonId = seasonId(titleId, thread.season)
+                COMMENT.ON_USER_ID
+                    .eq(thread.userId)
+                    .and(if (seasonId == null) COMMENT.SEASON_ID.isNull else COMMENT.SEASON_ID.eq(seasonId))
             }
 
             Thread.Discussion -> {

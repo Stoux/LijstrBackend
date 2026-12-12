@@ -16,6 +16,7 @@ import nl.lijstr.opinions.langFor
 import nl.lijstr.opinions.series.SeriesLists
 import nl.lijstr.opinions.series.SeriesOp
 import nl.lijstr.opinions.series.SeriesSchedule
+import nl.lijstr.opinions.series.ShowCatalogReads
 import nl.lijstr.platform.error.ApiException
 import nl.lijstr.platform.error.ErrorCode
 import nl.lijstr.watching.calculation.ShowStatus
@@ -42,9 +43,13 @@ data class ProfileShow(
     val year: Int?,
     val poster: String?,
     val op: SeriesOp,
+    /** The series review text when the viewer may read it. */
+    val review: String?,
+    val spoiler: Boolean?,
 )
 
 data class ProfileShowsView(
+    val user: ProfileUser,
     val stats: ProfileShowStats,
     val shows: List<ProfileShow>,
 )
@@ -55,8 +60,8 @@ data class ProfileShowsView(
 class ProfileShows(
     private val currentUsers: CurrentUsers,
     private val users: UserDirectory,
-    private val groups: UserGroupsLookup,
-    private val visibility: VisibilityService,
+    private val profiles: ProfileSupport,
+    private val shows: ShowCatalogReads,
     private val groupLists: GroupLists,
     private val catalog: Catalog,
     private val lists: SeriesLists,
@@ -68,26 +73,36 @@ class ProfileShows(
         @PathVariable username: String,
     ): ProfileShowsView {
         val viewer = currentUsers.current()?.id
-        val owner = users.idOf(username) ?: throw ApiException(ErrorCode.NOT_FOUND)
-        val shared = groups.groupsOf(owner).filter { visibility.canSee(viewer, owner, ContentKind.SHOWS, it.id) }
-        if (viewer != owner && shared.isEmpty()) throw ApiException(ErrorCode.NOT_FOUND)
-        val member = viewer == owner || shared.any { viewer in visibility.listedMembers(it.id, true) }
-        val onLists = shared.flatMap { g -> groupLists.titles(g.id).map { it.titleId } }.toSet()
-        val ids = if (viewer == owner) schedule.candidates(owner) + onLists else onLists
+        val access = profiles.access(viewer, username, ContentKind.SHOWS)
+        val onLists = access.shared.flatMap { g -> groupLists.titles(g.id).map { it.titleId } }.toSet()
+        // Tracked shows are on the group Series lists too, so they show here for everyone who may look.
+        // Group lists are mostly films: keep the shows before asking for list meta.
+        val ids = shows.skeletons(schedule.candidates(access.owner) + onLists).keys
         val meta =
             catalog
-                .listMeta(
-                    ids.toSet(),
-                    users.langFor(viewer),
-                ).titles
+                .listMeta(ids, users.langFor(viewer))
+                .titles
                 .filterValues { it.kind == TitleKind.SHOW }
-        val ops = lists.ops(listOf(owner), meta.keys, member).mapValues { it.value.single() }
+        val ops = lists.ops(listOf(access.owner), meta.keys, access.member).mapValues { it.value.single() }
+        val reviews = profiles.reviews(access, ops.keys)
         val shows =
             ops
                 .mapNotNull { (id, op) ->
-                    meta[id]?.let { ProfileShow(it.id, it.title, it.subtitle, it.year, it.poster, op) }
+                    meta[id]?.let {
+                        ProfileShow(
+                            it.id,
+                            it.title,
+                            it.subtitle,
+                            it.year,
+                            it.poster,
+                            op,
+                            reviews[id]?.text,
+                            reviews[id]?.spoiler,
+                        )
+                    }
                 }.sortedWith(compareByDescending<ProfileShow> { it.op.d }.thenBy { it.title })
         return ProfileShowsView(
+            profiles.header(access, null),
             ProfileShowStats(
                 shows = shows.size,
                 watching = shows.count { it.op.st == ShowStatus.WATCHING },

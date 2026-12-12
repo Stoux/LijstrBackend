@@ -26,9 +26,18 @@ class ShowPagesIntegrationTest : IntegrationTest() {
                 "rating" to mapOf("s" to 8.5, "review" to "Ijzersterk"),
             ),
         )
-        loggedIn(me).post("/api/v1/episodes/${show.ep(1, 1)}/checkin")
+        kimApi.post(
+            "/api/v1/shows/${show.id}/log",
+            mapOf("season" to 1, "mode" to "new", "rating" to mapOf("s" to 7.0, "review" to "Traag begin")),
+        )
+        val myApi = loggedIn(me)
+        myApi.post("/api/v1/episodes/${show.ep(1, 1)}/checkin")
+        val reply = mapOf("bodyMd" to "Eens", "onUser" to kim.id, "season" to 1)
+        assertEquals(201, myApi.post("/api/v1/titles/${show.id}/comments", reply).status)
+        val seasonThread = myApi.get("/api/v1/titles/${show.id}/comments?group=$slug&on=${kim.id}&season=1")
+        val seriesThread = myApi.get("/api/v1/titles/${show.id}/comments?group=$slug&on=${kim.id}")
 
-        val page = loggedIn(me).get("/api/v1/shows/${show.id}")
+        val page = myApi.get("/api/v1/shows/${show.id}")
 
         assertEquals(200, page.status, "$page")
         assertEquals(slug, page.body["group"]["slug"].asString())
@@ -38,12 +47,18 @@ class ShowPagesIntegrationTest : IntegrationTest() {
         assertEquals(8.0, page.body["seasons"][0]["imdb"].asDouble())
         val heat = page.body["heat"].values().toList()
         val kimRow = heat.first { it.has("u") && it["u"].asLong() == kim.id }
-        assertEquals(8.0, kimRow["cells"][0]["score"].asDouble())
+        assertEquals(7.0, kimRow["cells"][0]["score"].asDouble())
+        assertEquals(1, kimRow["cells"][0]["k"].asInt())
         assertEquals(50, kimRow["cells"][0]["seenPct"].asInt())
         assertTrue(heat.any { !it.has("u") })
         val kimPerson = page.body["people"].single()
         assertEquals("Ijzersterk", kimPerson["review"].asString())
         assertEquals(8.5, kimPerson["s"].asDouble())
+        assertEquals(0, kimPerson["replies"].asInt())
+        assertEquals("Traag begin", kimPerson["seasons"][0]["review"].asString())
+        assertEquals(1, kimPerson["seasons"][0]["replies"].asInt())
+        assertEquals(listOf("Eens"), seasonThread.body.values().map { it["bodyMd"].asString() })
+        assertEquals(0, seriesThread.body.size())
         assertEquals("S1E1", kimPerson["progress"]["text"].asString())
         assertEquals(8.5, page.body["totals"]["groupAvg"].asDouble())
         assertEquals("S1E1", page.body["me"]["progress"]["text"].asString())
@@ -102,11 +117,21 @@ class ShowPagesIntegrationTest : IntegrationTest() {
         val api = loggedIn(viewer())
         val watching = fixtures.show("Kijk ik", listOf(2, 2), 1)
         val wished = fixtures.show("Wil ik zien", listOf(1, 2), 2)
+        val film = fixtures.movie("Komt uit")
+        db.execute(
+            "update title set release_date = current_date + 3, backdrop_path = '/achter.jpg' " +
+                "where id in ($film, ${watching.id})",
+        )
         api.post("/api/v1/episodes/${watching.ep(1, 1)}/checkin")
         api.put("/api/v1/titles/${wished.id}/state", mapOf("w" to true))
+        api.put("/api/v1/titles/$film/state", mapOf("w" to true))
 
         val upNext = api.get("/api/v1/me/up-next")
         val calendar = api.get("/api/v1/me/calendar")
+        val release = calendar.body["items"].values().single { it["kind"].asString() == "release" }
+        assertEquals(film, release["show"]["id"].asLong())
+        assertEquals("wish", release["layer"].asString())
+        assertTrue(upNext.body[0]["show"]["backdrop"].asString().endsWith("/achter.jpg"))
         val onlyWatching = api.get("/api/v1/me/calendar?layers=watching")
         val noFeed = api.get("/api/v1/me/ical")
         val feed = api.post("/api/v1/me/ical")
@@ -119,7 +144,7 @@ class ShowPagesIntegrationTest : IntegrationTest() {
 
         assertEquals(watching.ep(1, 2), upNext.body[0]["ep"]["id"].asLong())
         assertEquals(2, upNext.body[0]["behind"].asInt())
-        val items = calendar.body["items"].values().toList()
+        val items = calendar.body["items"].values().filter { it.has("ep") }
         assertTrue(items.any { it["ep"]["id"].asLong() == watching.ep(2, 2) && it["layer"].asString() == "watching" })
         assertTrue(
             items.any {
@@ -145,30 +170,35 @@ class ShowPagesIntegrationTest : IntegrationTest() {
     }
 
     @Test
-    fun `profile series, off-list shows for the owner only`() {
+    fun `profile series with tracked shows, the user block and readable reviews`() {
         val me = viewer()
         val kim = viewer()
         val (groupId, _) = fixtures.group(members = arrayOf(me, kim))
         val listed = fixtures.show("Op de lijst", listOf(2), 0, 0, "ended", groupId)
-        val unlisted = fixtures.show("Alleen van mij", listOf(3))
+        val tracked = fixtures.show("Alleen van mij", listOf(3))
+        fixtures.show("Niet gevolgd", listOf(1))
         val api = loggedIn(me)
         api.put("/api/v1/shows/${listed.id}/seasons", mapOf("states" to listOf(mapOf("n" to 1, "state" to "all"))))
-        api.post("/api/v1/episodes/${unlisted.ep(1, 1)}/checkin")
+        api.post("/api/v1/episodes/${tracked.ep(1, 1)}/checkin")
+        api.post(
+            "/api/v1/shows/${listed.id}/log",
+            mapOf(
+                "mode" to "new",
+                "rating" to mapOf("s" to 8.0, "review" to "Alleen voor leden", "visibility" to "members"),
+            ),
+        )
 
         val own = api.get("/api/v1/users/${me.username}/shows")
         val kims = loggedIn(kim).get("/api/v1/users/${me.username}/shows")
 
         assertEquals(200, own.status, "$own")
-        assertEquals(
-            setOf(listed.id, unlisted.id),
-            own.body["shows"]
-                .values()
-                .map { it["id"].asLong() }
-                .toSet(),
-        )
+        assertEquals(me.id, own.body["user"]["user"]["id"].asLong())
+        assertEquals(false, own.body["user"]["profilePublic"].asBoolean())
         assertEquals(3, own.body["stats"]["episodes"].asInt())
         assertEquals(1, own.body["stats"]["finished"].asInt())
-        assertEquals(listOf(listed.id), kims.body["shows"].values().map { it["id"].asLong() })
+        val ids = kims.body["shows"].values().associateBy { it["id"].asLong() }
+        assertEquals(setOf(listed.id, tracked.id), ids.keys)
+        assertEquals("Alleen voor leden", ids.getValue(listed.id)["review"].asString())
         assertEquals(404, client().get("/api/v1/users/${me.username}/shows").status)
     }
 

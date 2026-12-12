@@ -2,6 +2,8 @@ package nl.lijstr.opinions.series
 
 import com.fasterxml.jackson.annotation.JsonInclude
 import nl.lijstr.catalog.Catalog
+import nl.lijstr.catalog.Lang
+import nl.lijstr.catalog.NetworkRef
 import nl.lijstr.groups.GroupLists
 import nl.lijstr.groups.permission.ContentKind
 import nl.lijstr.groups.permission.ViewedGroup
@@ -69,6 +71,18 @@ data class ShowPerson(
     val progress: Progress,
     val replies: Int,
     val lastReplyAt: OffsetDateTime?,
+    /** Their season scores and reviews ("Meningen"); replies via the thread API with `on` + `season`. */
+    val seasons: List<PersonSeason>,
+)
+
+@JsonInclude(JsonInclude.Include.NON_NULL)
+data class PersonSeason(
+    val n: Int,
+    val s: Double?,
+    val review: String?,
+    val spoiler: Boolean,
+    val at: OffsetDateTime,
+    val replies: Int,
 )
 
 @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -79,6 +93,7 @@ data class ShowDetail(
     val anthology: Boolean,
     /** aired, or the name of the TMDB episode group in use. */
     val order: String,
+    val networks: List<NetworkRef>,
     val group: GroupRef?,
     val lists: List<ListEntry>,
     val seasons: List<SeasonSummary>,
@@ -129,9 +144,10 @@ class ShowPages(
             status = info.status,
             anthology = info.anthology,
             order = info.order,
+            networks = detail.networks,
             group = group?.ref,
             lists = listed.map { ListEntry(it, it.id in entries, entries[it.id]?.addedBy, entries[it.id]?.addedAt) },
-            seasons = seasons(titleId),
+            seasons = seasons(titleId, users.langFor(viewer)),
             heat = heat(titleId, people, persons, scores, readable),
             people = showPeople,
             totals =
@@ -147,10 +163,13 @@ class ShowPages(
         )
     }
 
-    fun seasons(titleId: Long): List<SeasonSummary> {
+    fun seasons(
+        titleId: Long,
+        lang: Lang = Lang.NL,
+    ): List<SeasonSummary> {
         val today = progress.today()
-        val episodes = shows.episodes(titleId).groupBy { it.season }
-        return shows.seasons(titleId).map { season ->
+        val episodes = shows.episodes(titleId, lang).groupBy { it.season }
+        return shows.seasons(titleId, lang).map { season ->
             val eps = episodes[season.number].orEmpty()
             SeasonSummary(
                 n = season.number,
@@ -215,6 +234,7 @@ class ShowPages(
         member: Boolean,
     ): List<ShowPerson> {
         val threads = threads(titleId, others, member)
+        val seasonNumbers = shows.seasonNumbers(listOf(titleId)).mapValues { it.value.second }
         val refs = users.refs(others).associateBy { it.id }
         return others
             .mapNotNull { u ->
@@ -222,6 +242,12 @@ class ShowPages(
                 val score = scores.getValue(u to titleId)
                 if (!person.tracked && score.seriesRating == null) return@mapNotNull null
                 val rating = score.seriesRating
+                val seasonReviews =
+                    score.seasonRatings.toSortedMap().map { (n, r) ->
+                        val thread = threads[u to seasonNumbers.entries.firstOrNull { it.value == n }?.key]
+                        val review = r.review?.takeIf { readable(r.visibility) }
+                        PersonSeason(n, r.score?.toDouble(), review, r.reviewSpoiler, r.createdAt, thread?.first ?: 0)
+                    }
                 ShowPerson(
                     user = refs[u] ?: return@mapNotNull null,
                     a = person.answer,
@@ -232,8 +258,9 @@ class ShowPages(
                     spoiler = rating?.reviewSpoiler ?: false,
                     at = rating?.createdAt ?: person.progress.lastAt,
                     progress = person.progress,
-                    replies = threads[u]?.first ?: 0,
-                    lastReplyAt = threads[u]?.second,
+                    replies = threads[u to null]?.first ?: 0,
+                    lastReplyAt = threads[u to null]?.second,
+                    seasons = seasonReviews,
                 )
             }.sortedWith(
                 compareBy({
@@ -246,17 +273,18 @@ class ShowPages(
         titleId: Long,
         people: Set<Long>,
         member: Boolean,
-    ): Map<Long, Pair<Int, OffsetDateTime>> =
+    ): Map<Pair<Long, Long?>, Pair<Int, OffsetDateTime>> =
         if (people.isEmpty()) {
             emptyMap()
         } else {
+            // Per person and season id (null = their series entry).
             db
-                .select(COMMENT.ON_USER_ID, DSL.count(), DSL.max(COMMENT.CREATED_AT))
+                .select(COMMENT.ON_USER_ID, COMMENT.SEASON_ID, DSL.count(), DSL.max(COMMENT.CREATED_AT))
                 .from(COMMENT)
                 .where(COMMENT.TITLE_ID.eq(titleId), COMMENT.ON_USER_ID.`in`(people), COMMENT.DELETED_AT.isNull)
                 .and(if (member) DSL.noCondition() else COMMENT.VISIBILITY.eq("public"))
-                .groupBy(COMMENT.ON_USER_ID)
+                .groupBy(COMMENT.ON_USER_ID, COMMENT.SEASON_ID)
                 .fetch()
-                .associate { it.value1() to (it.value2() to it.value3()) }
+                .associate { (it.value1() to it.value2()) to (it.value3() to it.value4()) }
         }
 }

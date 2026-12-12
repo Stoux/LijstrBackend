@@ -66,6 +66,16 @@ data class ListOverview(
     val groups: List<ListSummary>,
 )
 
+/** A list you can put a title on, for "Op een lijst" on the title page. */
+@JsonInclude(JsonInclude.Include.NON_NULL)
+data class TitleListEntry(
+    val id: Long,
+    val name: String,
+    /** Set for a group's list; absent for your own. */
+    val group: GroupRef?,
+    val onList: Boolean,
+)
+
 /**
  * Lists owned by a person or a group (old collections land as group lists). Your own lists are
  * yours to edit; a group's lists any member edits, deleting one takes an admin. People you share
@@ -89,6 +99,27 @@ class Lists(
                 .fetch()
         val summaries = summaries(records, viewer)
         return ListOverview(summaries.filter { it.owner.user != null }, summaries.filter { it.owner.group != null })
+    }
+
+    /** Your own lists, then your groups' lists, each saying whether [titleId] is on it. */
+    fun forTitle(
+        viewer: Long,
+        titleId: Long,
+    ): List<TitleListEntry> {
+        val groupRefs = groups.groupsOf(viewer).associateBy { it.id }
+        val records =
+            db
+                .selectFrom(LIST)
+                .where(LIST.OWNER_USER_ID.eq(viewer).or(LIST.OWNER_GROUP_ID.`in`(groupRefs.keys)))
+                .orderBy(LIST.OWNER_GROUP_ID.nullsFirst(), LIST.NAME)
+                .fetch()
+        val on =
+            db
+                .select(LIST_ITEM.LIST_ID)
+                .from(LIST_ITEM)
+                .where(LIST_ITEM.TITLE_ID.eq(titleId), LIST_ITEM.LIST_ID.`in`(records.map { it.id }))
+                .fetchSet(LIST_ITEM.LIST_ID)
+        return records.map { TitleListEntry(it.id, it.name, it.ownerGroupId?.let(groupRefs::get), it.id in on) }
     }
 
     fun detail(

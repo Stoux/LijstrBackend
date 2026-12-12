@@ -10,6 +10,8 @@ import nl.lijstr.identity.GroupRef
 import nl.lijstr.identity.UserDirectory
 import nl.lijstr.identity.UserGroupsLookup
 import nl.lijstr.identity.UserRef
+import nl.lijstr.lists.Lists
+import nl.lijstr.lists.TitleListEntry
 import nl.lijstr.opinions.calculation.Answer
 import nl.lijstr.opinions.calculation.Scores
 import nl.lijstr.opinions.langFor
@@ -62,6 +64,8 @@ data class TitleDetail(
     /** The group whose people show; null when the viewer has none to show. */
     val group: GroupRef?,
     val lists: List<ListEntry>,
+    /** Your own and your groups' lists (Lijsten) with whether this title is on them; empty when logged out. */
+    val myLists: List<TitleListEntry>,
     val totals: Totals,
     val me: MyTitle?,
     val people: List<PersonOpinion>,
@@ -77,6 +81,7 @@ class TitleDetails(
     private val groups: UserGroupsLookup,
     private val users: UserDirectory,
     private val myTitles: MyTitles,
+    private val userLists: Lists,
 ) {
     fun of(
         viewer: Long?,
@@ -97,6 +102,7 @@ class TitleDetails(
             title = meta,
             group = group?.ref,
             lists = listed.map { ListEntry(it, it.id in entries, entries[it.id]?.addedBy, entries[it.id]?.addedAt) },
+            myLists = viewer?.let { userLists.forTitle(it, titleId) }.orEmpty(),
             totals = Totals(me?.rating?.s, avg?.value, avg?.n ?: 0, meta.imdb),
             me = me,
             people = people,

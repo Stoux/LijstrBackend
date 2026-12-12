@@ -41,6 +41,9 @@ class ProfileSearchIntegrationTest : IntegrationTest() {
         assertEquals(listOf(listed), own.body["diary"].values().map { it["id"].asLong() })
         assertEquals(listOf(listed), kims.body["titles"].values().map { it["id"].asLong() })
         assertEquals(1, kims.body["stats"]["reviews"].asInt())
+        assertEquals("Goed", kims.body["titles"][0]["review"].asString())
+        assertEquals(me.id, kims.body["user"]["user"]["id"].asLong())
+        assertEquals(100, kims.body["user"]["filled"].asInt())
         assertEquals(404, anonymous.status)
         assertEquals(404, api.get("/api/v1/users/bestaat-niet/films").status)
     }
@@ -57,6 +60,8 @@ class ProfileSearchIntegrationTest : IntegrationTest() {
         assertEquals(200, anonymous.status, "$anonymous")
         assertEquals(1, anonymous.body["stats"]["scored"].asInt())
         assertNull(anonymous.body["stats"].get("filled"))
+        assertNull(anonymous.body["user"].get("filled"))
+        assertEquals(true, anonymous.body["user"]["profilePublic"].asBoolean())
     }
 
     @Test
