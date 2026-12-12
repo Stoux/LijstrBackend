@@ -84,7 +84,7 @@ class ProfileSearchIntegrationTest : IntegrationTest() {
     }
 
     @Test
-    fun `without a TMDB key the TMDB parts say so, search keeps working`() {
+    fun `without a TMDB key the TMDB parts come back empty, search keeps working`() {
         val api = loggedIn(fixtures.user())
         fixtures.movie("Plorkvanger")
 
@@ -95,10 +95,10 @@ class ProfileSearchIntegrationTest : IntegrationTest() {
 
         assertEquals(200, search.status, "$search")
         assertEquals(0, search.body["tmdb"].size())
-        listOf(shelf, person, ensure).forEach {
-            assertEquals(503, it.status, "$it")
-            assertEquals("tmdb_off", it.body["reason"].asString())
-        }
+        assertEquals(0, shelf.body.size())
+        assertEquals(404, person.status)
+        assertEquals(503, ensure.status, "$ensure")
+        assertEquals("tmdb_off", ensure.body["reason"].asString())
         assertEquals("bad_shelf", api.get("/api/v1/discover/films?shelf=nope").body["reason"].asString())
         assertEquals("bad_kind", api.get("/api/v1/search?q=plork&kind=book").body["reason"].asString())
     }

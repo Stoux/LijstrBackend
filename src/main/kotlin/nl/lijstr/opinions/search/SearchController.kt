@@ -8,7 +8,6 @@ import jakarta.validation.Valid
 import jakarta.validation.constraints.Pattern
 import jakarta.validation.constraints.Positive
 import nl.lijstr.catalog.Catalog
-import nl.lijstr.catalog.CatalogSync
 import nl.lijstr.catalog.Shelf
 import nl.lijstr.catalog.TitleKind
 import nl.lijstr.groups.GroupLists
@@ -84,7 +83,6 @@ data class Ensured(
 @Tag(name = "films")
 class SearchController(
     private val catalog: Catalog,
-    private val sync: CatalogSync,
     private val currentUsers: CurrentUsers,
     private val users: UserDirectory,
     private val groups: UserGroupsLookup,
@@ -112,10 +110,9 @@ class SearchController(
                 TitleHit(it.id, null, it.kind.db, it.title, it.subtitle, it.year, it.poster, it.imdb?.toDouble())
             }
         val known = local.mapNotNull { it.id }.toSet()
-        // Without a TMDB key search still works, on our own catalog only.
-        val hits = if (sync.enabled) catalog.searchTmdb(query, lang, titleKind) else emptyList()
         val tmdb =
-            hits
+            catalog
+                .searchTmdb(query, lang, titleKind)
                 .filter { it.id == null || it.id !in known }
                 .map { TitleHit(it.id, it.tmdbId, it.kind.db, it.title, it.subtitle, it.year, it.poster) }
         return SearchResult(mark(viewer, local), mark(viewer, tmdb))
@@ -127,7 +124,6 @@ class SearchController(
         @Valid @RequestBody body: EnsureRequest,
     ): Ensured {
         currentUsers.require()
-        requireTmdb()
         return Ensured(catalog.ensureTitle(kindOf(body.kind), body.tmdbId))
     }
 
@@ -143,7 +139,6 @@ class SearchController(
         val which =
             Shelf.entries.firstOrNull { it.name.equals(shelf, ignoreCase = true) }
                 ?: throw ApiException(ErrorCode.BAD_REQUEST, "Unknown shelf", "bad_shelf")
-        requireTmdb()
         val cards = catalog.shelf(which, TitleKind.MOVIE, users.langFor(viewer))
         return mark(
             viewer,
@@ -160,7 +155,6 @@ class SearchController(
         @PathVariable tmdbId: Long,
     ): PersonPage {
         val viewer = currentUsers.require().id
-        requireTmdb()
         val person = catalog.person(tmdbId, users.langFor(viewer)) ?: throw ApiException(ErrorCode.NOT_FOUND)
         val hits =
             mark(
@@ -192,10 +186,6 @@ class SearchController(
             val id = hit.id ?: return@map hit
             hit.copy(onGroupLists = listed[id].orEmpty(), mine = mine[id]?.firstOrNull(), expected = expected[id])
         }
-    }
-
-    private fun requireTmdb() {
-        if (!sync.enabled) throw ApiException(ErrorCode.SERVICE_UNAVAILABLE, "TMDB is not configured", "tmdb_off")
     }
 
     private fun kindOf(kind: String): TitleKind =
