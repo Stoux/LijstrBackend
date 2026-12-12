@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  push:
+    branches: [v3]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: ktlint
+        run: ./gradlew ktlintCheck
+
+      - name: detekt
+        run: ./gradlew detekt
+
+      # Testcontainers uses the runner's Docker for the jOOQ codegen and the tests.
+      - name: Tests and OpenAPI spec
+        run: ./gradlew test openApi
+
+      - name: Kover
+        run: ./gradlew koverVerifyLogic koverXmlReport koverHtmlReport
+
+      - name: Upload OpenAPI spec
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: openapi
+          path: build/openapi.json
+          if-no-files-found: ignore
+
+      - name: Upload coverage and test reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: reports
+          path: |
+            build/reports/kover/
+            build/reports/tests/
+            build/reports/detekt/
+          if-no-files-found: ignore
+
+      - name: Build jar
+        if: github.event_name == 'push' && github.ref == 'refs/heads/v3'
+        run: ./gradlew bootJar
+
+      - uses: docker/setup-buildx-action@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/v3'
+
+      - uses: docker/login-action@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/v3'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push image
+        if: github.event_name == 'push' && github.ref == 'refs/heads/v3'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: true
+          tags: |
+            ghcr.io/stoux/lijstr-backend:v3
+            ghcr.io/stoux/lijstr-backend:${{ github.sha }}
