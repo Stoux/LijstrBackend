@@ -3,7 +3,11 @@ package nl.lijstr.opinions.series
 import com.fasterxml.jackson.annotation.JsonInclude
 import com.github.benmanes.caffeine.cache.Cache
 import com.github.benmanes.caffeine.cache.Caffeine
+import nl.lijstr.opinions.EpisodesWatched
 import nl.lijstr.opinions.OpinionChanged
+import nl.lijstr.opinions.RatingSaved
+import nl.lijstr.opinions.ReactionAdded
+import nl.lijstr.opinions.ShowStatusChanged
 import nl.lijstr.opinions.calculation.Answer
 import nl.lijstr.opinions.calculation.ScoreKind
 import nl.lijstr.opinions.calculation.Scores
@@ -99,18 +103,23 @@ class SeriesWrites(
             }
         val before = seen(userId, episode.titleId)
         val watchId = markSeen(userId, episode, at, run)
+        events.publishEvent(EpisodesWatched(userId, episode.titleId, listOf(episode.id), rewatch = run != null))
         changed(userId, episode.titleId)
         val my = myShows.of(userId, episode.titleId)
         val facts = progress.facts(listOf(episode.titleId)).getValue(episode.titleId)
         val today = progress.today()
         val seasonDone = run == null && completesSeason(facts, episode, before, seen(userId, episode.titleId), today)
+        val seriesEnd = run == null && my.progress.aired > 0 && my.progress.seen == my.progress.aired && !facts.running
+        statusChange(started = run == null && before.isEmpty(), seriesEnd)?.let {
+            events.publishEvent(ShowStatusChanged(userId, episode.titleId, it))
+        }
         return CheckinResult(
             watchId = watchId,
             mine = episode(userId, episodeId),
             progress = my.run?.progress ?: my.progress,
             upNext = my.upNext,
             finale = if (seasonDone) Finale(episode.season, calculatedSeason(userId, episode, facts, today)) else null,
-            seriesEnd = run == null && my.progress.aired > 0 && my.progress.seen == my.progress.aired && !facts.running,
+            seriesEnd = seriesEnd,
         )
     }
 
@@ -181,6 +190,7 @@ class SeriesWrites(
             throw ApiException(ErrorCode.BAD_REQUEST, "One emoji", "invalid_emoji")
         }
         episodeOpinions.react(userId, episodeId, emoji, on)
+        if (on) events.publishEvent(ReactionAdded(userId, "episode", episodeId, emoji, null, episode.titleId))
         changed(userId, episode.titleId)
         return episode(userId, episodeId)
     }
@@ -225,39 +235,45 @@ class SeriesWrites(
         rating?.score?.let { if (!Scores.isValid(it)) bad("invalid_score", "Score 1.0-10.0") }
         if (catalog.info(listOf(titleId)).isEmpty()) bad("not_found", "Unknown show", ErrorCode.NOT_FOUND)
         return write(userId, titleId) {
-            if (mode != LogMode.UNCHANGED) rate(userId, titleId, seasonId, mode, rating)
+            if (mode != LogMode.UNCHANGED) rate(userId, titleId, season to seasonId, mode, rating)
             if (stop) {
                 val state = store.stateForUpdate(userId, titleId)
                 state.showStatus = ShowStatus.STOPPED.code
                 state.store()
+                events.publishEvent(ShowStatusChanged(userId, titleId, STOPPED))
             }
         }
     }
 
+    /** [season]: the effective number and its stored id, both null for the series. */
     private fun rate(
         userId: Long,
         titleId: Long,
-        seasonId: Long?,
+        season: Pair<Int?, Long?>,
         mode: LogMode,
         rating: RatingInput?,
     ) {
         val now = OffsetDateTime.now(clock)
-        when {
-            rating == null || (rating.score == null && rating.review.isNullOrBlank()) -> {
-                store.deleteLatest(
-                    userId,
-                    titleId,
-                    seasonId,
-                )
-            }
+        val saved =
+            when {
+                rating == null || (rating.score == null && rating.review.isNullOrBlank()) -> {
+                    null.also { store.deleteLatest(userId, titleId, season.second) }
+                }
 
-            mode == LogMode.NEW -> {
-                store.newVersion(userId, titleId, rating, now, seasonId)
-            }
+                mode == LogMode.NEW -> {
+                    store.newVersion(userId, titleId, rating, now, season.second)
+                }
 
-            else -> {
-                store.editLatest(userId, titleId, rating, now, seasonId)
+                else -> {
+                    store.editLatest(userId, titleId, rating, now, season.second)
+                }
             }
+        saved?.let {
+            val record = it.record
+            val review = !record.review.isNullOrBlank()
+            events.publishEvent(
+                RatingSaved(userId, titleId, season.first, record.id, record.score?.toDouble(), review, it.fresh),
+            )
         }
     }
 
@@ -272,6 +288,9 @@ class SeriesWrites(
         val newStatus = status?.let { if (it == AUTO) null else settable(it) }
         return write(userId, titleId) {
             val state = store.stateForUpdate(userId, titleId)
+            if (newStatus == ShowStatus.STOPPED && state.showStatus != newStatus.code) {
+                events.publishEvent(ShowStatusChanged(userId, titleId, STOPPED))
+            }
             if (status != null) state.showStatus = newStatus?.code
             includeSpecials?.let { state.includeSpecials = if (it == AUTO) null else it == "on" }
             state.store()
@@ -419,6 +438,9 @@ class SeriesWrites(
 
         // A season an episode group adds beyond TMDB's own: nothing stored to hang a rating or state on.
         const val NOT_STORED = "season_not_stored"
+
+        // ShowStatusChanged.change for stops
+        const val STOPPED = "stopped"
     }
 }
 
@@ -427,3 +449,14 @@ private fun bad(
     message: String,
     code: ErrorCode = ErrorCode.BAD_REQUEST,
 ): Nothing = throw ApiException(code, message, reason)
+
+/** What a check-in says about the show for the feed: its first episode, or the end of an ended one. */
+private fun statusChange(
+    started: Boolean,
+    seriesEnd: Boolean,
+): String? =
+    when {
+        started -> "started"
+        seriesEnd -> "finished"
+        else -> null
+    }

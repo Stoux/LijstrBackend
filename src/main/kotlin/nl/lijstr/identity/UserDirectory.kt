@@ -28,6 +28,9 @@ class UserDirectory(
 
     fun exists(id: Long): Boolean = users.findById(id) != null
 
+    /** Everyone not deactivated, for jobs that look at all people. */
+    fun activeIds(): Set<Long> = users.findAll().filter { it.active }.mapTo(mutableSetOf()) { it.id }
+
     fun idOf(username: String): Long? = users.findByUsername(username)?.id
 
     /** Of [ids], who include specials in series progress by default. */

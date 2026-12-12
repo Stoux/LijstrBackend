@@ -10,6 +10,7 @@ import jakarta.validation.constraints.Pattern
 import jakarta.validation.constraints.Size
 import nl.lijstr.groups.permission.VisibilityService
 import nl.lijstr.identity.CurrentUsers
+import nl.lijstr.identity.Permission
 import nl.lijstr.opinions.comment.Comment
 import nl.lijstr.opinions.comment.Comments
 import nl.lijstr.opinions.comment.NewComment
@@ -94,9 +95,16 @@ class TitleController(
         @Parameter(description = "With on: their season review's thread") @RequestParam(required = false) season: Int?,
         @Parameter(description = "Episode id") @RequestParam(required = false) episode: Long?,
     ): List<Comment> {
-        val viewer = currentUsers.current()?.id
-        val viewed = visibility.visibleGroup(viewer, group) ?: throw ApiException(ErrorCode.NOT_FOUND)
-        return comments.thread(viewer, viewed, id, threadOf(on, season, episode))
+        val user = currentUsers.current()
+        val viewed = visibility.visibleGroup(user?.id, group) ?: throw ApiException(ErrorCode.NOT_FOUND)
+        return comments.thread(
+            user?.id,
+            viewed,
+            id,
+            threadOf(on, season, episode),
+            admin =
+                user?.has(Permission.ADMIN) == true,
+        )
     }
 
     @PostMapping("/titles/{id}/comments")

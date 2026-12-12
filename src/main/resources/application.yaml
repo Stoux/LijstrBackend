@@ -57,6 +57,10 @@ lijstr:
     mdblist:
       # Empty key turns the MDBList job off.
       api-key: ${MDBLIST_API_KEY:}
+  push:
+    # Web push VAPID keys (base64url, raw P-256); empty turns push off.
+    vapid-public: ${VAPID_PUBLIC_KEY:}
+    vapid-private: ${VAPID_PRIVATE_KEY:}
   jobs:
     enabled: ${LIJSTR_JOBS_ENABLED:true}
     # Europe/Amsterdam; IMDb publishes its datasets overnight.
@@ -72,6 +76,11 @@ lijstr:
       yir: "0 30 0 * * *"
       movie-night-purge: "0 45 4 * * *"
       audit-retention: "0 50 4 * * *"
+      # The digest goes out late morning; series nudges are worked out before it.
+      digest: "0 45 11 * * *"
+      nudges: "0 0 10 * * *"
+      # Until stats announces the Year in Review itself.
+      yir-ready: "0 0 9 1 12 *"
 
 management:
   server:
