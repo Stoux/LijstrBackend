@@ -63,6 +63,8 @@ lijstr:
       library-sync: "0 0 4 * * *"
       webhook-retention: "0 15 4 * * *"
       playback-poll: "0 */10 * * * *"
+      # Just past midnight, so 1 January freezes last year's cards first thing.
+      yir: "0 30 0 * * *"
 
 management:
   server:
