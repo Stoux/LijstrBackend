@@ -65,6 +65,8 @@ class SecurityConfiguration {
         http.csrf {
             it.spa()
             it.csrfTokenRepository(csrfTokenRepository)
+            // Media servers post here with the token in the URL as their only credential.
+            it.ignoringRequestMatchers(PathPatternRequestMatcher.pathPattern(HttpMethod.POST, WEBHOOKS))
         }
         http {
             authorizeHttpRequests {
@@ -163,6 +165,7 @@ class SecurityConfiguration {
 
     companion object {
         const val WEBAUTHN = "/api/v1/auth/webauthn"
+        const val WEBHOOKS = "/api/v1/webhooks/{token}"
 
         val PUBLIC_ROUTES =
             listOf(
@@ -192,6 +195,7 @@ class SecurityConfiguration {
                 HttpMethod.GET to "/api/v1/episodes/{id}",
                 // The secret token in the URL is the credential (calendar apps can't log in).
                 HttpMethod.GET to "/api/v1/ical/{token}.ics",
+                HttpMethod.POST to WEBHOOKS,
             )
 
         private fun post(path: String) = PathPatternRequestMatcher.pathPattern(HttpMethod.POST, path)

@@ -11,6 +11,7 @@ flyway = "12.11.0"
 testcontainers = "2.0.5"
 postgresql = "42.7.14"
 mockk = "1.14.13"
+wiremock = "3.13.1"
 ktlint-gradle = "15.0.1"
 ktlint-cli = "1.8.0"
 detekt = "2.0.0-alpha.8"
@@ -50,6 +51,8 @@ spring-modulith-docs = { module = "org.springframework.modulith:spring-modulith-
 testcontainers-postgresql = { module = "org.testcontainers:testcontainers-postgresql" }
 testcontainers-junit = { module = "org.testcontainers:testcontainers-junit-jupiter" }
 testcontainers-mysql = { module = "org.testcontainers:testcontainers-mysql" }
+# Standalone: shades its own Jetty and Jackson, so it can't clash with Boot's.
+wiremock = { module = "org.wiremock:wiremock-standalone", version.ref = "wiremock" }
 kotlin-test-junit5 = { module = "org.jetbrains.kotlin:kotlin-test-junit5" }
 mockk = { module = "io.mockk:mockk", version.ref = "mockk" }
 # Same version as the webauthn4j-core Spring Security pulls in; virtual authenticator for passkey tests.

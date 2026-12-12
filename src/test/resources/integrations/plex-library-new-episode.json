@@ -1,0 +1,18 @@
+{
+  "event": "library.new",
+  "user": true,
+  "owner": true,
+  "Account": { "id": 1, "title": "kasper" },
+  "Server": { "title": "testplex", "uuid": "plexmachine0001" },
+  "Metadata": {
+    "librarySectionType": "show",
+    "ratingKey": "6102",
+    "parentRatingKey": "6101",
+    "grandparentRatingKey": "6100",
+    "type": "episode",
+    "title": "Pilot",
+    "grandparentTitle": "Test Show",
+    "parentIndex": 1,
+    "index": 2
+  }
+}

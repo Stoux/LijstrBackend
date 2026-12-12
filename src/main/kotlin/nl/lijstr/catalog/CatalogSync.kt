@@ -27,12 +27,16 @@ class CatalogSync(
     val enabled: Boolean get() = tmdb.enabled
 
     /** The TMDB movie id for an IMDb id, null when TMDB has no movie for it. */
-    fun findMovieByImdb(imdbId: String): Long? =
-        tmdb
-            .findByImdbId(imdbId)
-            .movieResults
-            .firstOrNull()
-            ?.id
+    fun findMovieByImdb(imdbId: String): Long? = findByImdb(TitleKind.MOVIE, imdbId)
+
+    /** The TMDB id of that kind for an IMDb id. */
+    fun findByImdb(
+        kind: TitleKind,
+        imdbId: String,
+    ): Long? {
+        val found = tmdb.findByImdbId(imdbId)
+        return (if (kind == TitleKind.MOVIE) found.movieResults else found.tvResults).firstOrNull()?.id
+    }
 
     /** Fetches and stores a movie; a new row gets [preferredId]. Null when TMDB doesn't know the id. */
     fun syncMovie(
@@ -47,19 +51,27 @@ class CatalogSync(
 
     /**
      * The catalog id for a TMDB title, pulling it in when it's new (shows get the cheap pass; the
-     * episode job fills episodes). Throws `not_found` when TMDB doesn't know the id.
+     * episode job fills episodes). Throws `not_found` when TMDB doesn't know the id and
+     * `service_unavailable` (reason `tmdb_off`) for a new title without a TMDB key.
      */
     fun ensureTitle(
         kind: TitleKind,
         tmdbId: Long,
-    ): Long {
+    ): Long = findOrPull(kind, tmdbId) ?: throw ApiException(ErrorCode.NOT_FOUND)
+
+    /** [ensureTitle] that answers null when TMDB doesn't know the id. */
+    fun findOrPull(
+        kind: TitleKind,
+        tmdbId: Long,
+    ): Long? {
         store.find(kind, tmdbId)?.let { return it }
+        if (!enabled) throw ApiException(ErrorCode.SERVICE_UNAVAILABLE, "TMDB_API_KEY is not set", reason = TMDB_OFF)
         val id =
             when (kind) {
                 TitleKind.MOVIE -> syncMovie(tmdbId)
                 TitleKind.SHOW -> syncShow(tmdbId)
-            } ?: throw ApiException(ErrorCode.NOT_FOUND)
-        announce(setOf(id))
+            }
+        id?.let { announce(setOf(it)) }
         return id
     }
 
@@ -135,9 +147,11 @@ class CatalogSync(
 
     private fun today() = LocalDate.now(AMSTERDAM)
 
-    private companion object {
-        val AMSTERDAM: ZoneId = ZoneId.of("Europe/Amsterdam")
-        const val MAX_CANDIDATES = 5
+    companion object {
+        /** `reason` of the `service_unavailable` a new title gets without a TMDB key. */
+        const val TMDB_OFF = "tmdb_off"
+        private val AMSTERDAM: ZoneId = ZoneId.of("Europe/Amsterdam")
+        private const val MAX_CANDIDATES = 5
     }
 }
 

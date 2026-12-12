@@ -25,6 +25,7 @@ import nl.lijstr.catalog.external.tvmaze.TvmazeEpisode
 import nl.lijstr.catalog.external.tvmaze.TvmazeShow
 import nl.lijstr.catalog.sync.GenreStore
 import nl.lijstr.catalog.sync.TitleStore
+import nl.lijstr.platform.jobs.JobRuns
 import nl.lijstr.platform.jooq.Tables.EPISODE
 import nl.lijstr.platform.jooq.Tables.JOB_RUN
 import nl.lijstr.platform.jooq.Tables.SCORE_HISTORY

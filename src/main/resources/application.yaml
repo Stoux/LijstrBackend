@@ -60,6 +60,9 @@ lijstr:
       tmdb: "0 30 3 * * *"
       tvmaze: "0 30 5 * * *"
       mdblist: "0 0 6 * * *"
+      library-sync: "0 0 4 * * *"
+      webhook-retention: "0 15 4 * * *"
+      playback-poll: "0 */10 * * * *"
 
 management:
   server:

@@ -1,0 +1,20 @@
+{
+  "event": "media.scrobble",
+  "user": true,
+  "owner": true,
+  "Account": { "id": 1, "thumb": "https://plex.tv/users/0/avatar", "title": "kasper" },
+  "Server": { "title": "testplex", "uuid": "plexmachine0001" },
+  "Player": { "local": true, "publicAddress": "198.51.100.7", "title": "Shield", "uuid": "player-1" },
+  "Metadata": {
+    "librarySectionType": "movie",
+    "ratingKey": "5001",
+    "key": "/library/metadata/5001",
+    "guid": "plex://movie/5d7768aaaaaaaaaaaaaaaaaa",
+    "type": "movie",
+    "title": "Test Movie",
+    "year": 1995,
+    "duration": 7200000,
+    "viewOffset": 7100000,
+    "Guid": [{ "id": "imdb://tt0113247" }, { "id": "tmdb://406" }, { "id": "tvdb://1" }]
+  }
+}

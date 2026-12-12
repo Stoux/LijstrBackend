@@ -18,11 +18,14 @@ import nl.lijstr.catalog.external.tmdb.TmdbPerson
 import nl.lijstr.catalog.external.tmdb.TmdbShow
 import nl.lijstr.catalog.sync.GenreStore
 import nl.lijstr.catalog.sync.TitleStore
+import nl.lijstr.platform.error.ApiException
+import nl.lijstr.platform.error.ErrorCode
 import nl.lijstr.platform.jooq.Tables.FIELD_HISTORY
 import nl.lijstr.platform.jooq.Tables.SCORE_HISTORY
 import nl.lijstr.platform.jooq.Tables.TITLE
 import org.jooq.DSLContext
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.annotation.Import
@@ -193,5 +196,22 @@ class CatalogServiceTest(
         assertNull(rows[2].previous)
         assertEquals("Parasite", rows[0].to)
         assertEquals(BigDecimal("8.1"), catalog.detail(parasite, Lang.EN)!!.imdb!!.rating)
+    }
+
+    @Test
+    fun `without a TMDB key live lookups are empty and only known titles resolve`() {
+        val off = mockk<TmdbClient>()
+        every { off.enabled } returns false
+        val offSync = CatalogSync(off, TitleStore(dsl), GenreStore(dsl)) { }
+        val offline = CatalogService(TitleMetaQueries(dsl), Discovery(dsl, off), offSync)
+        assertEquals(emptyList(), offline.searchTmdb("haine", Lang.NL, null))
+        assertEquals(emptyList(), offline.shelf(Shelf.TRENDING, TitleKind.MOVIE, Lang.NL))
+        assertNull(offline.person(1, Lang.NL))
+        assertEquals(haine, offline.ensureTitle(TitleKind.MOVIE, 406))
+        assertEquals(haine, offline.ensureTitle(TitleKind.MOVIE, null, "tt0113247"))
+        assertNull(offline.ensureTitle(TitleKind.MOVIE, 1, "tt-unknown"))
+        assertNull(offline.episode(severance, 9, 1))
+        val e = assertThrows<ApiException> { offline.ensureTitle(TitleKind.MOVIE, 1) }
+        assertEquals(ErrorCode.SERVICE_UNAVAILABLE to CatalogSync.TMDB_OFF, e.errorCode to e.reason)
     }
 }
