@@ -66,4 +66,30 @@ class ListIntegrationTest : IntegrationTest() {
         assertEquals(404, api.get("/api/v1/lists/$id").status)
         assertEquals(404, loggedIn(fixtures.user()).post("/api/v1/lists", mapOf("name" to "X", "group" to slug)).status)
     }
+
+    @Test
+    fun `the title page says which of your lists hold the title`() {
+        val me = fixtures.user()
+        val (_, slug) = fixtures.group(members = arrayOf(me))
+        val film = fixtures.movie()
+        val api = loggedIn(me)
+        val own = api.post("/api/v1/lists", mapOf("name" to "Aaa eigen")).body["list"]["id"].asLong()
+        val group =
+            api
+                .post(
+                    "/api/v1/lists",
+                    mapOf("name" to "Groepslijst", "group" to slug),
+                ).body["list"]["id"]
+                .asLong()
+        api.post("/api/v1/lists/$own/items", mapOf("titleId" to film))
+        loggedIn(fixtures.user()).post("/api/v1/lists", mapOf("name" to "Van een ander"))
+
+        val page = api.get("/api/v1/titles/$film")
+
+        val lists = page.body["myLists"].values().toList()
+        assertEquals(listOf(own, group), lists.map { it["id"].asLong() })
+        assertEquals(listOf(true, false), lists.map { it["onList"].asBoolean() })
+        assertEquals(slug, lists[1]["group"]["slug"].asString())
+        assertEquals(0, client().get("/api/v1/titles/$film").body["myLists"].size())
+    }
 }
