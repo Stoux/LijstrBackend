@@ -52,6 +52,43 @@ class UnmatchedTitles(
             ).orderBy(UNMATCHED_TITLE.RESOLVED_AT.asc().nullsFirst(), UNMATCHED_TITLE.ID)
             .fetch()
 
+    /** The queue ("23 te gaan"): unpicked and not thrown away, skipped ones last. */
+    fun open(): List<UnmatchedTitleRecord> =
+        dsl
+            .selectFrom(UNMATCHED_TITLE)
+            .where(UNMATCHED_TITLE.RESOLVED_TITLE_ID.isNull, UNMATCHED_TITLE.DISCARDED.isFalse)
+            .orderBy(UNMATCHED_TITLE.SKIPPED, UNMATCHED_TITLE.ID)
+            .fetch()
+
+    /** "Geen film, weggooien": the waiting opinions go, the row stays. Returns what was waiting, for undo. */
+    fun discard(id: Long): Pair<UnmatchedTitleRecord, JSONB?> {
+        val row = find(id)
+        if (row.resolvedTitleId != null || row.discarded == true) throw ApiException(ErrorCode.CONFLICT)
+        dsl
+            .update(UNMATCHED_TITLE)
+            .set(UNMATCHED_TITLE.DISCARDED, true)
+            .set(UNMATCHED_TITLE.SKIPPED, false)
+            .set(UNMATCHED_TITLE.PENDING, null as JSONB?)
+            .where(UNMATCHED_TITLE.ID.eq(id))
+            .execute()
+        return find(id) to row.pending
+    }
+
+    /** Back on the queue with what was waiting. */
+    fun restore(
+        id: Long,
+        pending: String?,
+    ) {
+        val row = find(id)
+        if (row.discarded != true) throw ApiException(ErrorCode.CONFLICT)
+        dsl
+            .update(UNMATCHED_TITLE)
+            .set(UNMATCHED_TITLE.DISCARDED, false)
+            .set(UNMATCHED_TITLE.PENDING, pending?.let(JSONB::valueOf))
+            .where(UNMATCHED_TITLE.ID.eq(id))
+            .execute()
+    }
+
     fun pending(row: UnmatchedTitleRecord): PendingOpinions =
         row.pending?.let { json.readValue<PendingOpinions>(it.data()) } ?: PendingOpinions()
 

@@ -288,6 +288,7 @@ class TitleMetaQueries(
             imdb = t.imdbRating,
             imdbVotes = t.imdbVotes,
             mc = t.metacritic?.toInt(),
+            backdrop = t.backdropPath,
             genres = genres,
             providers = providers,
             people = people,

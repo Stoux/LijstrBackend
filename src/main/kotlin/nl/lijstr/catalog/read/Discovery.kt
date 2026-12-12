@@ -11,6 +11,7 @@ import nl.lijstr.catalog.external.tmdb.TmdbClient
 import nl.lijstr.catalog.external.tmdb.TmdbListItem
 import nl.lijstr.catalog.sync.TmdbMapper
 import nl.lijstr.platform.jooq.Tables.TITLE
+import nl.lijstr.platform.jooq.Tables.TITLE_MERGE
 import nl.lijstr.platform.jooq.Tables.TITLE_TEXT
 import org.jooq.DSLContext
 import org.jooq.impl.DSL
@@ -52,8 +53,12 @@ class Discovery(
             .from(TITLE)
             .leftJoin(TITLE_TEXT)
             .on(TITLE_TEXT.TITLE_ID.eq(TITLE.ID))
-            .where(matches, kind?.let { TITLE.KIND.eq(it.db) } ?: DSL.noCondition())
-            .groupBy(TITLE.ID)
+            .where(
+                matches,
+                kind?.let { TITLE.KIND.eq(it.db) } ?: DSL.noCondition(),
+                // Merged-away duplicates only live on as redirects.
+                DSL.notExists(DSL.selectOne().from(TITLE_MERGE).where(TITLE_MERGE.DROPPED_ID.eq(TITLE.ID))),
+            ).groupBy(TITLE.ID)
             .orderBy(score.desc(), TITLE.IMDB_VOTES.desc().nullsLast(), TITLE.ID)
             .limit(limit)
             .fetch(TITLE.ID)

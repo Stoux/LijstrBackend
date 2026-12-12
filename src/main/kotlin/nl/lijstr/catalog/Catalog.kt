@@ -104,6 +104,8 @@ data class FilmMeta(
     val imdb: BigDecimal?,
     val imdbVotes: Int?,
     val mc: Int?,
+    /** TMDB path, like [poster]. */
+    val backdrop: String?,
     val genres: List<Int>,
     /** NL flatrate provider ids. */
     val providers: List<Int>,

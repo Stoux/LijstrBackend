@@ -6,6 +6,7 @@ import nl.lijstr.identity.UserDirectory
 import nl.lijstr.identity.UserRef
 import nl.lijstr.platform.error.ApiException
 import nl.lijstr.platform.error.ErrorCode
+import nl.lijstr.stats.YirSnapshotReady
 import nl.lijstr.stats.calculation.GroupYearCalc
 import nl.lijstr.stats.calculation.YearReviewCalc
 import nl.lijstr.stats.calculation.YirGroup
@@ -13,6 +14,7 @@ import nl.lijstr.stats.calculation.YirMe
 import nl.lijstr.stats.read.FactsLoader
 import nl.lijstr.stats.read.StatsReads
 import nl.lijstr.stats.read.TitleCard
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Service
 import java.time.LocalDate
 import java.time.Month
@@ -68,6 +70,7 @@ class YirService(
     private val snapshots: YirSnapshots,
     private val users: UserDirectory,
     private val groups: nl.lijstr.identity.UserGroupsLookup,
+    private val events: ApplicationEventPublisher,
 ) {
     fun state(
         year: Int,
@@ -202,9 +205,17 @@ class YirService(
                 else -> return mapOf("skipped" to "not December")
             }
         val people = reads.activeIn(year)
-        people.forEach { snapshots.saveMe(it, year, computeMe(it, year), frozen) }
+        people.forEach { user ->
+            val first = !frozen && snapshots.me(user, year) == null
+            snapshots.saveMe(user, year, computeMe(user, year), frozen)
+            if (first) events.publishEvent(YirSnapshotReady(user, null, year))
+        }
         val groupIds = people.flatMap { u -> groups.groupsOf(u).map { it.id } }.toSet()
-        groupIds.forEach { snapshots.saveGroup(it, year, computeGroup(it, year), frozen) }
+        groupIds.forEach { group ->
+            val first = !frozen && snapshots.group(group, year) == null
+            snapshots.saveGroup(group, year, computeGroup(group, year), frozen)
+            if (first) events.publishEvent(YirSnapshotReady(null, group, year))
+        }
         return mapOf("year" to year, "people" to people.size, "groups" to groupIds.size, "frozen" to frozen)
     }
 

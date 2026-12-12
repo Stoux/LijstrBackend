@@ -1,46 +1,27 @@
 package nl.lijstr.catalog.jobs
 
-import nl.lijstr.platform.jobs.JobRuns
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty
+import nl.lijstr.platform.jobs.Job
+import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
-import org.springframework.scheduling.annotation.Scheduled
 
 /**
- * The nightly catalog jobs, in order: IMDb datasets, TMDB refresh, episodes, TVmaze, MDBList. On in
+ * The nightly catalog jobs: IMDb datasets, TMDB refresh then episodes, TVmaze, MDBList. On in
  * prod, off under `local` unless `LIJSTR_JOBS_ENABLED=true`; the cron expressions are properties.
  */
 @Configuration(proxyBeanMethods = false)
-@ConditionalOnBooleanProperty("lijstr.jobs.enabled")
-class CatalogSchedule(
-    private val runs: JobRuns,
-    private val imdb: ImdbRatingsJob,
-    private val tmdb: TmdbRefreshJob,
-    private val episodes: EpisodeSyncJob,
-    private val tvmaze: TvmazeJob,
-    private val mdblist: MdbListJob,
-) {
-    @Scheduled(cron = "\${lijstr.jobs.cron.imdb}", zone = ZONE)
-    fun imdbRatings() {
-        runs.record("imdb-ratings") { imdb.run() }
-    }
+class CatalogSchedule {
+    @Bean
+    fun jobImdbRatings(imdb: ImdbRatingsJob) = Job("imdb-ratings", "imdb") { imdb.run() }
 
-    @Scheduled(cron = "\${lijstr.jobs.cron.tmdb}", zone = ZONE)
-    fun tmdbRefresh() {
-        runs.record("tmdb-refresh") { tmdb.run() }
-        runs.record("tmdb-episodes") { episodes.run() }
-    }
+    @Bean
+    fun jobTmdbRefresh(tmdb: TmdbRefreshJob) = Job("tmdb-refresh", "tmdb", then = "tmdb-episodes") { tmdb.run() }
 
-    @Scheduled(cron = "\${lijstr.jobs.cron.tvmaze}", zone = ZONE)
-    fun tvmazeDates() {
-        runs.record("tvmaze-dates") { tvmaze.run() }
-    }
+    @Bean
+    fun jobTmdbEpisodes(episodes: EpisodeSyncJob) = Job("tmdb-episodes", null) { episodes.run() }
 
-    @Scheduled(cron = "\${lijstr.jobs.cron.mdblist}", zone = ZONE)
-    fun mdblistScores() {
-        runs.record("mdblist-scores") { mdblist.run() }
-    }
+    @Bean
+    fun jobTvmazeDates(tvmaze: TvmazeJob) = Job("tvmaze-dates", "tvmaze") { tvmaze.run() }
 
-    private companion object {
-        const val ZONE = "Europe/Amsterdam"
-    }
+    @Bean
+    fun jobMdblistScores(mdblist: MdbListJob) = Job("mdblist-scores", "mdblist") { mdblist.run() }
 }

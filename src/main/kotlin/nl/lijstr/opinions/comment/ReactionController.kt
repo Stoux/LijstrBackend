@@ -12,9 +12,10 @@ import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RestController
 
+/** Reactions on reviews and comments, and the admin's hide. */
 @RestController
 @Tag(name = "titles")
-class FeedbackController(
+class ReactionController(
     private val feedback: Feedback,
     private val comments: Comments,
     private val currentUsers: CurrentUsers,

@@ -36,6 +36,10 @@ class ShowCatalogService(
     override fun episodeSkeletons(titleIds: Collection<Long>): Map<Long, List<EpisodeSkeleton>> =
         shows.skeletons(titleIds)
 
+    override fun showsOf(episodeIds: Collection<Long>): Map<Long, Long> = shows.showsOf(episodeIds)
+
+    override fun seasonIds(titleIds: Collection<Long>): Map<Long, Map<Int, Long>> = shows.seasonIds(titleIds)
+
     override fun airing(
         from: LocalDate,
         to: LocalDate,
