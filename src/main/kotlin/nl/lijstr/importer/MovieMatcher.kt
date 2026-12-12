@@ -70,6 +70,8 @@ class MovieMatcher(
                     }.map { it.get() }
             }
         val titles = outcomes.mapNotNull { o -> o.titleId?.let { o.movie.id to it } }.toMap()
+        // One event for the whole run, not one per movie.
+        sync.announce(titles.values.toSet())
         return MatchResult(
             titles = titles,
             unmatched = outcomes.filter { it.titleId == null }.map { unmatched(it.movie) },
