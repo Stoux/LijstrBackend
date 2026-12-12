@@ -29,19 +29,24 @@ Kover enforces 80 % lines on `nl.lijstr.importer..`, `..calculation..` and `..pe
 - Modules are the packages under `nl.lijstr` (`identity`, `groups`, `catalog`, `opinions`,
   `watching`, `lists`, `social`, `integrations`, `movienight`, `stats`, `admin`, `importer`),
   each with a `ModuleInfo` marker. `platform` is the open module for shared infrastructure
-  (errors, security, web, generated jOOQ in `nl.lijstr.platform.jooq`). `ModularityTests`
+  (errors, mail, web, generated jOOQ in `nl.lijstr.platform.jooq`). `ModularityTests`
   enforces the boundaries; cross-module calls go through a module's API or events.
-- A module owns its tables. Schema changes are new Flyway files in
-  `src/main/resources/db/migration` (never edit an applied one), conventions in `data-model.md`:
-  snake_case, `bigint` identity ids, `timestamptz`, text + check for enums, `touch_updated_at()`
-  trigger on mutable tables.
+- A module owns its tables. Schema changes are new Flyway files
+  `V<yyyyMMddHHmm>__<module>_<what>.sql` in `src/main/resources/db/migration` (one module per
+  file, never edit an applied one), conventions in `data-model.md`: snake_case, `bigint` identity
+  ids, `timestamptz`, text + check for enums, `touch_updated_at()` trigger on mutable tables.
+- Who sees whose data in a group: always `VisibilityService` (`nl.lijstr.groups.permission`),
+  never a hand-rolled membership check. The current user: `CurrentUsers` (permissions read fresh).
+- Mail goes through `Mailer` (Postmark with `POSTMARK_TOKEN`, else SMTP/Mailpit); templates use
+  `MailLayout`, NL + EN by the user's `ui_lang`.
 - Controllers get `/api/{version}` prefixed automatically (Spring API versioning, current `v1`);
   map paths like `@GetMapping("/titles")`. English, plural API paths.
 - Errors: throw `ApiException(ErrorCode.X)`; new codes are new `ErrorCode` entries (snake_case,
   never renamed, the frontend translates by them). Everything becomes a ProblemDetail with
   `errorCode`; validation adds `fieldErrors`.
-- Security is deny by default (`SecurityConfiguration`): every public route is listed there.
-  Check permissions, never roles.
+- Security is deny by default (`identity.auth.SecurityConfiguration`): every public route is
+  listed there, the rest needs a login. Check permissions in code (`requirePermission`), never
+  roles.
 - `importer` beans carry `@Profile(IMPORT_PROFILE)`; the module is deleted after cutover.
 - English identifiers; Dutch only in user-facing strings (and those mostly live in the frontend).
 - Terse "why" comments, no meta-comments, leave existing comments alone. No em dashes anywhere.
