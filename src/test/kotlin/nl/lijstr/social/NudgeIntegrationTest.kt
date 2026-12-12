@@ -1,6 +1,7 @@
 package nl.lijstr.social
 
 import nl.lijstr.opinions.series.SeriesNudges
+import nl.lijstr.social.inbox.YearInReviewNotice
 import nl.lijstr.support.IntegrationTest
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -17,6 +18,22 @@ class NudgeIntegrationTest : IntegrationTest() {
 
     @Autowired
     private lateinit var clock: Clock
+
+    @Autowired
+    private lateinit var yearInReview: YearInReviewNotice
+
+    @Test
+    fun `the year in review is announced to everyone once`() {
+        val me = fixtures.user()
+
+        yearInReview.send(2026)
+        yearInReview.send(2026)
+
+        val items = loggedIn(me).get("/api/v1/me/inbox?section=group").body["items"]
+        assertEquals(1, items.size())
+        assertEquals("yir_ready", items[0]["kind"].asString())
+        assertEquals(2026, items[0]["ref"]["year"].asInt())
+    }
 
     @Test
     fun `an episode out today and a season just done without a score are told once`() {
