@@ -57,6 +57,7 @@ dependencies {
     implementation(libs.spring.boot.starter.session.jdbc)
     implementation(libs.spring.boot.starter.mail)
     implementation(libs.spring.security.webauthn)
+    implementation(libs.caffeine)
     implementation(libs.spring.modulith.starter.core)
     implementation(libs.springdoc.webmvc.api)
     implementation(libs.sentry.spring.boot)

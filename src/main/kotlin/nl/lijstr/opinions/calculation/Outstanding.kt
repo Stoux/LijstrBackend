@@ -1,7 +1,12 @@
 package nl.lijstr.opinions.calculation
 
+import com.fasterxml.jackson.annotation.JsonValue
+import io.swagger.v3.oas.annotations.media.Schema
+
+/** The seen answer; want-to-see is a separate flag. */
+@Schema(enumAsRef = true)
 enum class Answer(
-    val code: String,
+    @get:JsonValue val code: String,
 ) {
     NONE("none"),
     YES("yes"),
