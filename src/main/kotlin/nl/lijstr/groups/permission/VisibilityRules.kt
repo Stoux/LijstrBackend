@@ -47,13 +47,10 @@ data class GroupFacts(
  * - Your own data is always visible to you wherever you can see the group.
  * - The viewer's own permission doesn't matter for seeing: without it you see the group at the
  *   member level, your data just isn't shared.
- * - Deactivated people drop out of lists, member lists and pickers. What they already wrote
- *   stays on title pages and their profile while [KEEP_DEACTIVATED_HISTORY] holds.
+ * - Deactivated people drop out of lists, member lists, pickers, Openstaand and "N achter".
+ *   What they already wrote stays on title pages and their profile.
  */
 object VisibilityRules {
-    /** Pending Leon's call (QA M1 #3): false hides deactivated people everywhere. */
-    const val KEEP_DEACTIVATED_HISTORY = true
-
     fun canSeeGroup(
         viewer: Long?,
         group: GroupFacts,
@@ -69,7 +66,7 @@ object VisibilityRules {
         owner.id in group.memberIds &&
             kind.permission in owner.permissions &&
             group.enabled(kind) &&
-            (owner.active || (history && KEEP_DEACTIVATED_HISTORY))
+            (owner.active || history)
 
     fun canSee(
         viewer: Long?,

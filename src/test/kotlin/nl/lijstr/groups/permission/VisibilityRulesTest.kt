@@ -139,10 +139,7 @@ class VisibilityRulesTest {
         assertFalse(VisibilityRules.canSeeMember(member, gone, group))
         assertFalse(VisibilityRules.isShared(gone, ContentKind.MOVIES, group))
         assertFalse(VisibilityRules.canSee(member, gone, ContentKind.MOVIES, group))
-        assertEquals(
-            VisibilityRules.KEEP_DEACTIVATED_HISTORY,
-            VisibilityRules.canSee(member, gone, ContentKind.MOVIES, group, history = true),
-        )
+        assertTrue(VisibilityRules.canSee(member, gone, ContentKind.MOVIES, group, history = true))
     }
 
     private fun otherPermission(kind: ContentKind) =
