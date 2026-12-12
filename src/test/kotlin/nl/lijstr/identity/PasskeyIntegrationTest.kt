@@ -48,7 +48,10 @@ class PasskeyIntegrationTest : IntegrationTest() {
         assertEquals(200, login.status, login.toString())
         assertEquals(user.id, login.body["id"].asLong())
         assertEquals(1, login.body["passkeyCount"].asInt())
-        assertTrue(login.setCookie("LIJSTR_SESSION")!!.contains("Max-Age="))
+        assertTrue(login.setCookie("LIJSTR_SESSION")!!.contains("Max-Age=7776000"))
+        val xsrf = login.raw.getCookie("XSRF-TOKEN")!!
+        assertEquals("Lax", xsrf.getAttribute("SameSite"))
+        assertTrue(xsrf.secure)
         assertEquals(200, browser.get("/api/v1/me").status)
         assertTrue(browser.get("/api/v1/me/passkeys").body[0]["lastUsedAt"].isString)
     }
@@ -71,6 +74,21 @@ class PasskeyIntegrationTest : IntegrationTest() {
 
         assertEquals(400, response.status)
         assertEquals("invalid_credentials", response.errorCode())
+    }
+
+    @Test
+    fun `a locked account stays locked for passkeys, and passkey failures count per IP`() {
+        val user = fixtures.user()
+        register(loggedIn(user), "Sleutel")
+        repeat(5) { client(ip = "10.5.0.1").login(user.username, "fout-$it") }
+
+        val locked = passkeyLogin(client(ip = "10.5.0.2"))
+
+        assertEquals("rate_limited", locked.errorCode())
+        db.execute("delete from passkey where user_id = ${user.id}")
+        val guesser = client(ip = "10.5.0.3")
+        repeat(20) { passkeyLogin(guesser) }
+        assertEquals("rate_limited", passkeyLogin(guesser).errorCode())
     }
 
     @Test

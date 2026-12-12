@@ -37,17 +37,27 @@ class PasskeyLoginHandler(
         authentication: Authentication,
     ) {
         val user = users.findByUsername(authentication.name)
-        if (user == null || !user.active) {
+        val refusal =
+            when {
+                user == null || !user.active -> DEACTIVATED
+
+                // Same lockout as the password login, also when the passkey itself was fine.
+                attempts.loginLocked(user.username, user.id, request.remoteAddr) -> LOCKED
+
+                else -> null
+            }
+        if (user == null || refusal != null) {
+            val (reason, code) = refusal ?: DEACTIVATED
             attempts.record(
                 AttemptKind.LOGIN,
                 authentication.name,
                 user?.id,
                 request.remoteAddr,
                 success = false,
-                reason = "deactivated",
+                reason = reason,
             )
             sessionLogin.logOut(request, response)
-            problems.write(request, response, ErrorCode.ACCOUNT_DEACTIVATED)
+            problems.write(request, response, code)
             return
         }
         attempts.record(
@@ -70,7 +80,21 @@ class PasskeyLoginHandler(
         response: HttpServletResponse,
         exception: AuthenticationException,
     ) {
-        attempts.record(AttemptKind.LOGIN, null, null, request.remoteAddr, success = false, reason = "passkey_failed")
-        problems.write(request, response, ErrorCode.INVALID_CREDENTIALS)
+        // A failed assertion doesn't say whose it was, so only the per-IP limit applies.
+        val locked = attempts.loginLocked(null, null, request.remoteAddr)
+        attempts.record(
+            AttemptKind.LOGIN,
+            null,
+            null,
+            request.remoteAddr,
+            success = false,
+            reason = if (locked) LoginAttempts.RATE_LIMITED else "passkey_failed",
+        )
+        problems.write(request, response, if (locked) ErrorCode.RATE_LIMITED else ErrorCode.INVALID_CREDENTIALS)
+    }
+
+    private companion object {
+        val DEACTIVATED = "deactivated" to ErrorCode.ACCOUNT_DEACTIVATED
+        val LOCKED = LoginAttempts.RATE_LIMITED to ErrorCode.RATE_LIMITED
     }
 }

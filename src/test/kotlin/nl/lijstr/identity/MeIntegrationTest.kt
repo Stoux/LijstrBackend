@@ -72,7 +72,7 @@ class MeIntegrationTest : IntegrationTest() {
     @Test
     fun `current password guesses share the login lockout`() {
         val user = fixtures.user()
-        val client = loggedIn(user)
+        val client = client(ip = "10.4.0.1").also { it.login(user.username, user.password) }
 
         repeat(5) {
             client.post(
