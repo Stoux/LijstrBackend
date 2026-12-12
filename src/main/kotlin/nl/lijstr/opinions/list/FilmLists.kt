@@ -14,6 +14,8 @@ import nl.lijstr.groups.permission.VisibilityService
 import nl.lijstr.identity.ReviewerPins
 import nl.lijstr.identity.UserDirectory
 import nl.lijstr.identity.UserRef
+import nl.lijstr.integrations.ServerCopy
+import nl.lijstr.integrations.ServerLibrary
 import nl.lijstr.opinions.calculation.Answer
 import nl.lijstr.opinions.calculation.Filled
 import nl.lijstr.opinions.calculation.OpenBuckets
@@ -72,6 +74,8 @@ data class FilmOverlay(
     val version: String,
     /** Your op per title id. */
     val mine: Map<Long, Op>,
+    /** "Op server": per title id, the media servers you may use that have it. */
+    val servers: Map<Long, List<ServerCopy>>,
     val pins: List<Long>,
     val open: OpenCounts,
     val filled: Filled,
@@ -93,6 +97,7 @@ class FilmLists(
     private val versions: ContentVersions,
     private val pins: ReviewerPins,
     private val watches: Watches,
+    private val servers: ServerLibrary,
 ) {
     private val cache: Cache<String, FilmSnapshot> = Caffeine.newBuilder().maximumSize(CACHED).build()
 
@@ -136,6 +141,7 @@ class FilmLists(
         return FilmOverlay(
             version = versions.of(group.ref.id),
             mine = mine,
+            servers = servers.serverAvailability(titles.map { it.titleId }, viewer),
             pins = pins.of(viewer),
             open = OpenCounts(buckets.todo.size, buckets.forYou.size, buckets.noScore.size, buckets.notSeen.size),
             filled = Outstanding.filled(titles),

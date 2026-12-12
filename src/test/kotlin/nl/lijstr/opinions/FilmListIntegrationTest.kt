@@ -127,6 +127,38 @@ class FilmListIntegrationTest : IntegrationTest() {
     }
 
     @Test
+    fun `the overlays say which titles are on a server you may use`() {
+        val me = fixtures.user(permissions = setOf(Permission.MOVIES, Permission.SHOWS))
+        val (groupId, slug) = fixtures.group(members = arrayOf(me))
+        val film = fixtures.movie("Op de server", 2020, 7.0, null, groupId)
+        val other = fixtures.movie("Niet op de server", 2020, 7.0, null, groupId)
+        val show = fixtures.show("Serie op de server", listOf(1), 0, 0, "ended", groupId)
+        val tmdb = System.nanoTime() % 1_000_000_000
+        db.execute("update title set tmdb_id = $tmdb where id = $film")
+        db.execute("update title set tmdb_id = ${tmdb + 1} where id = ${show.id}")
+        val connection =
+            db
+                .fetchOne(
+                    "insert into connection (owner_id, kind, name, base_url, api_key_enc) " +
+                        "values (${me.id}, 'jellyfin', 'Thuisserver', 'http://jellyfin.test', '\\x00') returning id",
+                )!!
+                .get(0, Long::class.java)
+        db.execute(
+            "insert into library_item (connection_id, server_item_id, kind, tmdb_id) values " +
+                "($connection, 'a', 'movie', $tmdb), ($connection, 'b', 'show', ${tmdb + 1})",
+        )
+        val api = loggedIn(me)
+
+        val films = api.get("/api/v1/groups/$slug/films/me")
+        val shows = api.get("/api/v1/groups/$slug/shows/me")
+
+        assertEquals(setOf("$film"), films.body["servers"].propertyNames().toSet(), "$films")
+        assertEquals("Thuisserver", films.body["servers"]["$film"][0]["connectionName"].asString())
+        assertNull(films.body["servers"].get("$other"))
+        assertEquals(setOf("${show.id}"), shows.body["servers"].propertyNames().toSet(), "$shows")
+    }
+
+    @Test
     fun `a logged playback changes the ETag too`() {
         val me = fixtures.user()
         val (groupId, slug) = fixtures.group(members = arrayOf(me))

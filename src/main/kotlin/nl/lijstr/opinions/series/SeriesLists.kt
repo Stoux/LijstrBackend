@@ -14,6 +14,8 @@ import nl.lijstr.groups.permission.VisibilityService
 import nl.lijstr.identity.ReviewerPins
 import nl.lijstr.identity.UserDirectory
 import nl.lijstr.identity.UserRef
+import nl.lijstr.integrations.ServerCopy
+import nl.lijstr.integrations.ServerLibrary
 import nl.lijstr.opinions.calculation.Answer
 import nl.lijstr.opinions.calculation.ScoreKind
 import nl.lijstr.opinions.calculation.Scores
@@ -105,6 +107,8 @@ data class ShowOverlay(
     val version: String,
     /** Your op per title id. */
     val mine: Map<Long, SeriesOp>,
+    /** "Op server": per title id, the media servers you may use that have it. */
+    val servers: Map<Long, List<ServerCopy>>,
     val pins: List<Long>,
     /** Shows with an episode waiting in Up next. */
     val upNext: Int,
@@ -125,6 +129,7 @@ class SeriesLists(
     private val catalog: Catalog,
     private val shows: ShowCatalogReads,
     private val schedule: SeriesSchedule,
+    private val servers: ServerLibrary,
     private val progress: SeriesProgress,
     private val scoring: ShowScoring,
     private val opinions: GroupOpinionReads,
@@ -154,6 +159,7 @@ class SeriesLists(
         return ShowOverlay(
             version = versions.of(group.ref.id),
             mine = mine.mapNotNull { (id, ops) -> ops.firstOrNull()?.let { id to it } }.toMap(),
+            servers = servers.serverAvailability(ids, viewer),
             pins = pins.of(viewer),
             upNext = people.count { it.progress.next != null },
             behind = people.sumOf { it.progress.aired - it.progress.seen },
