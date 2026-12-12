@@ -23,6 +23,7 @@ enum class ErrorCode(
     FORBIDDEN("forbidden", HttpStatus.FORBIDDEN, "Forbidden"),
     NOT_FOUND("not_found", HttpStatus.NOT_FOUND, "Not found"),
     METHOD_NOT_ALLOWED("method_not_allowed", HttpStatus.METHOD_NOT_ALLOWED, "Method not allowed"),
+    CONFLICT("conflict", HttpStatus.CONFLICT, "Conflict"),
     NOT_ACCEPTABLE("not_acceptable", HttpStatus.NOT_ACCEPTABLE, "Not acceptable"),
     PAYLOAD_TOO_LARGE("payload_too_large", HttpStatus.CONTENT_TOO_LARGE, "Payload too large"),
     UNSUPPORTED_MEDIA_TYPE("unsupported_media_type", HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Unsupported media type"),
@@ -39,6 +40,9 @@ enum class ErrorCode(
     EMAIL_TAKEN("email_taken", HttpStatus.CONFLICT, "E-mail address taken"),
     TOKEN_INVALID("token_invalid", HttpStatus.BAD_REQUEST, "Link invalid or expired"),
     INVITE_INVALID("invite_invalid", HttpStatus.BAD_REQUEST, "Invite invalid"),
+
+    // Changing the e-mail of a passkey-only account needs a login of the last 10 minutes.
+    REAUTH_REQUIRED("reauth_required", HttpStatus.FORBIDDEN, "Log in again first"),
 
     // Integrations: the server didn't answer or refused the key; the user isn't linked on Seerr.
     CONNECTION_FAILED("connection_failed", HttpStatus.BAD_REQUEST, "Server connection failed"),

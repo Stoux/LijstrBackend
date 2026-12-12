@@ -40,8 +40,20 @@ class SessionLogin(
         SecurityContextHolder.setContext(context)
         contextRepository.saveContext(context, request, response)
         if (rememberMe) rememberMe(request)
+        markAuthenticated(request)
         rotateCsrfToken(request, response)
         users.touchLastSeen(user.id, OffsetDateTime.now(clock))
+    }
+
+    /** Notes that the user just proved who they are (password or passkey), for re-auth checks. */
+    fun markAuthenticated(request: HttpServletRequest) {
+        request.getSession(true).setAttribute(AUTHENTICATED_AT_ATTRIBUTE, clock.millis())
+    }
+
+    /** Whether this session logged in within [FRESH_LOGIN]; a remembered session from last month isn't. */
+    fun recentlyAuthenticated(request: HttpServletRequest): Boolean {
+        val at = request.getSession(false)?.getAttribute(AUTHENTICATED_AT_ATTRIBUTE) as? Long ?: return false
+        return clock.millis() - at <= FRESH_LOGIN.toMillis()
     }
 
     /** Makes the current session a remember-me session; also used after a passkey login. */
@@ -85,6 +97,8 @@ class SessionLogin(
 
     companion object {
         val REMEMBER_ME: Duration = Duration.ofDays(90)
+        val FRESH_LOGIN: Duration = Duration.ofMinutes(10)
+        const val AUTHENTICATED_AT_ATTRIBUTE = "nl.lijstr.identity.AUTHENTICATED_AT"
 
         /** Read by the session cookie serializer to make the cookie persistent. */
         const val REMEMBER_ME_ATTRIBUTE = "nl.lijstr.identity.REMEMBER_ME"

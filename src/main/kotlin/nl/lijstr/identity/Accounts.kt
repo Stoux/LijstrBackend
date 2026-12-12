@@ -28,6 +28,12 @@ data class AccountRequest(
     val uiLang: String = "nl",
 )
 
+data class VerifiedAccount(
+    val id: Long,
+    val email: String,
+    val active: Boolean,
+)
+
 /** Account creation and login for other modules (invites). */
 @Service
 class Accounts(
@@ -69,13 +75,13 @@ class Accounts(
 
     /**
      * Checks a password login (rate limited, recorded) without refusing deactivated accounts; the
-     * caller decides. Returns the user id.
+     * caller decides.
      */
     fun verifyPassword(
         login: String,
         password: String,
         ip: String,
-    ): Long = passwordCheck.verify(login, password, ip).id
+    ): VerifiedAccount = passwordCheck.verify(login, password, ip).let { VerifiedAccount(it.id, it.email, it.active) }
 
     /** Undoes a deactivation; the account's data never went anywhere. */
     fun reactivate(userId: Long) = users.setDeactivated(userId, null)

@@ -29,4 +29,6 @@ data class UserFacts(
     val id: Long,
     val permissions: Set<Permission>,
     val profilePublic: Boolean,
+    /** False once deactivated. */
+    val active: Boolean,
 )

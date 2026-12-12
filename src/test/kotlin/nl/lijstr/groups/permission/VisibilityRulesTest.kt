@@ -68,7 +68,7 @@ class VisibilityRulesTest {
         // The other kind's permission is always there and never helps.
         val permissions =
             setOfNotNull(case.kind.permission.takeIf { case.ownerHasPermission }, otherPermission(case.kind))
-        val ownerFacts = UserFacts(owner, permissions, case.profilePublic)
+        val ownerFacts = UserFacts(owner, permissions, case.profilePublic, active = true)
 
         assertEquals(
             case.expected,
@@ -96,7 +96,8 @@ class VisibilityRulesTest {
     ) {
         val group =
             GroupFacts(10, groupPublic, moviesEnabled = true, showsEnabled = true, memberIds = setOf(owner, member))
-        val ownerFacts = UserFacts(owner, if (ownerHasMovies) setOf(Permission.MOVIES) else emptySet(), profilePublic)
+        val ownerFacts =
+            UserFacts(owner, if (ownerHasMovies) setOf(Permission.MOVIES) else emptySet(), profilePublic, active = true)
 
         assertEquals(
             expected,
@@ -109,7 +110,7 @@ class VisibilityRulesTest {
     fun `a shows-only user shares shows but not movies`() {
         val group =
             GroupFacts(10, public = false, moviesEnabled = true, showsEnabled = true, memberIds = setOf(owner, member))
-        val showsOnly = UserFacts(owner, setOf(Permission.SHOWS), profilePublic = false)
+        val showsOnly = UserFacts(owner, setOf(Permission.SHOWS), profilePublic = false, active = true)
 
         assertTrue(VisibilityRules.canSee(member, showsOnly, ContentKind.SHOWS, group))
         assertFalse(VisibilityRules.canSee(member, showsOnly, ContentKind.MOVIES, group))
@@ -119,14 +120,29 @@ class VisibilityRulesTest {
     fun `member lists follow the same public-profile rule`() {
         val group =
             GroupFacts(10, public = true, moviesEnabled = true, showsEnabled = true, memberIds = setOf(owner, member))
-        val privateProfile = UserFacts(owner, emptySet(), profilePublic = false)
-        val publicProfile = UserFacts(member, emptySet(), profilePublic = true)
+        val privateProfile = UserFacts(owner, emptySet(), profilePublic = false, active = true)
+        val publicProfile = UserFacts(member, emptySet(), profilePublic = true, active = true)
 
         assertTrue(VisibilityRules.canSeeMember(member, privateProfile, group))
         assertFalse(VisibilityRules.canSeeMember(null, privateProfile, group))
         assertTrue(VisibilityRules.canSeeMember(null, publicProfile, group))
-        assertFalse(VisibilityRules.canSeeMember(null, UserFacts(outsider, emptySet(), true), group))
+        assertFalse(VisibilityRules.canSeeMember(null, UserFacts(outsider, emptySet(), true, active = true), group))
         assertFalse(VisibilityRules.canSeeMember(null, publicProfile, group.copy(public = false)))
+    }
+
+    @Test
+    fun `deactivated people leave lists and member lists, their history stays`() {
+        val group =
+            GroupFacts(10, public = true, moviesEnabled = true, showsEnabled = true, memberIds = setOf(owner, member))
+        val gone = UserFacts(owner, setOf(Permission.MOVIES), profilePublic = true, active = false)
+
+        assertFalse(VisibilityRules.canSeeMember(member, gone, group))
+        assertFalse(VisibilityRules.isShared(gone, ContentKind.MOVIES, group))
+        assertFalse(VisibilityRules.canSee(member, gone, ContentKind.MOVIES, group))
+        assertEquals(
+            VisibilityRules.KEEP_DEACTIVATED_HISTORY,
+            VisibilityRules.canSee(member, gone, ContentKind.MOVIES, group, history = true),
+        )
     }
 
     private fun otherPermission(kind: ContentKind) =

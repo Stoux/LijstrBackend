@@ -126,7 +126,7 @@ class TitleDetails(
         group: ViewedGroup,
         titleId: Long,
     ): List<PersonOpinion> {
-        val owners = visibility.visibleOwners(viewer, ContentKind.MOVIES, group.ref.id) - setOfNotNull(viewer)
+        val owners = visibility.historyOwners(viewer, ContentKind.MOVIES, group.ref.id) - setOfNotNull(viewer)
         if (owners.isEmpty()) return emptyList()
         val states =
             db

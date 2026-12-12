@@ -1,0 +1,101 @@
+package nl.lijstr.opinions.profile
+
+import com.fasterxml.jackson.annotation.JsonInclude
+import io.swagger.v3.oas.annotations.Operation
+import io.swagger.v3.oas.annotations.tags.Tag
+import nl.lijstr.catalog.Catalog
+import nl.lijstr.catalog.TitleKind
+import nl.lijstr.groups.GroupLists
+import nl.lijstr.groups.permission.ContentKind
+import nl.lijstr.groups.permission.VisibilityService
+import nl.lijstr.identity.CurrentUsers
+import nl.lijstr.identity.UserDirectory
+import nl.lijstr.identity.UserGroupsLookup
+import nl.lijstr.opinions.calculation.Scores
+import nl.lijstr.opinions.langFor
+import nl.lijstr.opinions.series.SeriesLists
+import nl.lijstr.opinions.series.SeriesOp
+import nl.lijstr.opinions.series.SeriesSchedule
+import nl.lijstr.platform.error.ApiException
+import nl.lijstr.platform.error.ErrorCode
+import nl.lijstr.watching.calculation.ShowStatus
+import nl.lijstr.watching.calculation.Tier
+import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PathVariable
+import org.springframework.web.bind.annotation.RestController
+
+@JsonInclude(JsonInclude.Include.NON_NULL)
+data class ProfileShowStats(
+    val shows: Int,
+    val watching: Int,
+    val finished: Int,
+    /** Episodes seen across these shows. */
+    val episodes: Int,
+    val avg: Double?,
+)
+
+@JsonInclude(JsonInclude.Include.NON_NULL)
+data class ProfileShow(
+    val id: Long,
+    val title: String,
+    val subtitle: String?,
+    val year: Int?,
+    val poster: String?,
+    val op: SeriesOp,
+)
+
+data class ProfileShowsView(
+    val stats: ProfileShowStats,
+    val shows: List<ProfileShow>,
+)
+
+/** Someone's series as the viewer may see them; same rules as profile films. */
+@RestController
+@Tag(name = "series")
+class ProfileShows(
+    private val currentUsers: CurrentUsers,
+    private val users: UserDirectory,
+    private val groups: UserGroupsLookup,
+    private val visibility: VisibilityService,
+    private val groupLists: GroupLists,
+    private val catalog: Catalog,
+    private val lists: SeriesLists,
+    private val schedule: SeriesSchedule,
+) {
+    @GetMapping("/users/{username}/shows")
+    @Operation(operationId = "getProfileShows")
+    fun shows(
+        @PathVariable username: String,
+    ): ProfileShowsView {
+        val viewer = currentUsers.current()?.id
+        val owner = users.idOf(username) ?: throw ApiException(ErrorCode.NOT_FOUND)
+        val shared = groups.groupsOf(owner).filter { visibility.canSee(viewer, owner, ContentKind.SHOWS, it.id) }
+        if (viewer != owner && shared.isEmpty()) throw ApiException(ErrorCode.NOT_FOUND)
+        val member = viewer == owner || shared.any { viewer in visibility.listedMembers(it.id, true) }
+        val onLists = shared.flatMap { g -> groupLists.titles(g.id).map { it.titleId } }.toSet()
+        val ids = if (viewer == owner) schedule.candidates(owner) + onLists else onLists
+        val meta =
+            catalog
+                .listMeta(
+                    ids.toSet(),
+                    users.langFor(viewer),
+                ).titles
+                .filterValues { it.kind == TitleKind.SHOW }
+        val ops = lists.ops(listOf(owner), meta.keys, member).mapValues { it.value.single() }
+        val shows =
+            ops
+                .mapNotNull { (id, op) ->
+                    meta[id]?.let { ProfileShow(it.id, it.title, it.subtitle, it.year, it.poster, op) }
+                }.sortedWith(compareByDescending<ProfileShow> { it.op.d }.thenBy { it.title })
+        return ProfileShowsView(
+            ProfileShowStats(
+                shows = shows.size,
+                watching = shows.count { it.op.st == ShowStatus.WATCHING },
+                finished = shows.count { it.op.tier == Tier.DONE },
+                episodes = shows.sumOf { it.op.seen },
+                avg = Scores.average(shows.mapNotNull { it.op.s })?.value,
+            ),
+            shows,
+        )
+    }
+}

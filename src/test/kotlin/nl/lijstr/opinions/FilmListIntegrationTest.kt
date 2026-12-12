@@ -1,9 +1,12 @@
 package nl.lijstr.opinions
 
 import nl.lijstr.identity.Permission
+import nl.lijstr.integrations.PlaybackLogged
 import nl.lijstr.support.ApiClient
 import nl.lijstr.support.IntegrationTest
 import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.http.HttpMethod
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders
 import kotlin.test.assertEquals
@@ -11,6 +14,9 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class FilmListIntegrationTest : IntegrationTest() {
+    @Autowired
+    private lateinit var events: ApplicationEventPublisher
+
     @Test
     fun `members get the whole list in one call with everyone's answers`() {
         val me = fixtures.user()
@@ -74,6 +80,39 @@ class FilmListIntegrationTest : IntegrationTest() {
 
         assertEquals(304, same)
         assertEquals(200, changed)
+    }
+
+    @Test
+    fun `deactivated people leave the list and member list, their rating stays on the title page`() {
+        val me = fixtures.user()
+        val gone = fixtures.user()
+        val (groupId, slug) = fixtures.group(members = arrayOf(me, gone))
+        val film = fixtures.movie("Testfilm", 2020, 7.0, null, groupId)
+        loggedIn(gone).put("/api/v1/titles/$film/state", mapOf("a" to "yes"))
+        db.execute("update app_user set deactivated_at = now() where id = ${gone.id}")
+        val api = loggedIn(me)
+
+        val group = api.get("/api/v1/groups/$slug")
+        val list = api.get("/api/v1/groups/$slug/films")
+        val page = api.get("/api/v1/titles/$film?group=$slug")
+
+        assertEquals(listOf(me.id), group.body["members"].values().map { it["id"].asLong() })
+        assertEquals(listOf(me.id), list.body["members"].values().map { it["id"].asLong() })
+        assertTrue(list.body["rows"][0]["ops"].values().none { it["u"].asLong() == gone.id })
+        assertEquals(listOf(gone.id), page.body["people"].values().map { it["user"]["id"].asLong() })
+    }
+
+    @Test
+    fun `a logged playback changes the ETag too`() {
+        val me = fixtures.user()
+        val (groupId, slug) = fixtures.group(members = arrayOf(me))
+        val film = fixtures.movie("Testfilm", 2020, 7.0, null, groupId)
+        val api = loggedIn(me)
+        val etag = api.get("/api/v1/groups/$slug/films").raw.getHeader("ETag")!!
+
+        events.publishEvent(PlaybackLogged(me.id, film))
+
+        assertEquals(200, conditional(api, "/api/v1/groups/$slug/films", etag))
     }
 
     @Test

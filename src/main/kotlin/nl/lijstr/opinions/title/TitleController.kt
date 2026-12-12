@@ -33,7 +33,10 @@ data class CommentRequest(
     @field:Pattern(regexp = "public|members")
     val visibility: String = "public",
     @field:Schema(description = "Whose entry this replies to; absent = the discussion") val onUser: Long? = null,
-    @field:Schema(description = "Discussion only: the top-level comment this answers") val parentId: Long? = null,
+    @field:Schema(description = "An episode of this show; absent = the discussion") val episodeId: Long? = null,
+    @field:Schema(
+        description = "Discussion and episodes: the top-level comment this answers",
+    ) val parentId: Long? = null,
 )
 
 data class CommentEdit(
@@ -77,15 +80,19 @@ class TitleController(
     }
 
     @GetMapping("/titles/{id}/comments")
-    @Operation(operationId = "getComments", summary = "A person's thread (on=userId) or the discussion (no on)")
+    @Operation(
+        operationId = "getComments",
+        summary = "A person's thread (on), an episode's (episode) or the discussion",
+    )
     fun comments(
         @PathVariable id: Long,
         @RequestParam group: String,
         @Parameter(description = "User id whose entry the thread hangs on") @RequestParam(required = false) on: Long?,
+        @Parameter(description = "Episode id") @RequestParam(required = false) episode: Long?,
     ): List<Comment> {
         val viewer = currentUsers.current()?.id
         val viewed = visibility.visibleGroup(viewer, group) ?: throw ApiException(ErrorCode.NOT_FOUND)
-        return comments.thread(viewer, viewed, id, on?.let { Thread.Person(it) } ?: Thread.Discussion)
+        return comments.thread(viewer, viewed, id, threadOf(on, episode))
     }
 
     @PostMapping("/titles/{id}/comments")
@@ -94,7 +101,7 @@ class TitleController(
         @PathVariable id: Long,
         @Valid @RequestBody body: CommentRequest,
     ): ResponseEntity<Comment> {
-        val thread = body.onUser?.let { Thread.Person(it) } ?: Thread.Discussion
+        val thread = threadOf(body.onUser, body.episodeId)
         val comment =
             comments.post(
                 currentUsers.require().id,
@@ -119,6 +126,16 @@ class TitleController(
         comments.delete(currentUsers.require().id, id)
         return ResponseEntity.noContent().build()
     }
+
+    private fun threadOf(
+        onUser: Long?,
+        episode: Long?,
+    ): Thread =
+        when {
+            onUser != null -> Thread.Person(onUser)
+            episode != null -> Thread.Episode(episode)
+            else -> Thread.Discussion
+        }
 
     private companion object {
         const val CREATED = 201

@@ -36,7 +36,28 @@ class LoginAttempts(
         userId: Long?,
         ip: String,
     ) {
+        if (loginLocked(login, userId, ip)) {
+            record(AttemptKind.LOGIN, login, userId, ip, success = false, reason = RATE_LIMITED)
+            throw ApiException(ErrorCode.RATE_LIMITED)
+        }
+    }
+
+    /** The login limits without throwing, for the passkey handlers that write their own answer. */
+    fun loginLocked(
+        login: String?,
+        userId: Long?,
+        ip: String,
+    ): Boolean {
         val since = now().minus(WINDOW)
+        val ipLocked = countFailures(AttemptKind.LOGIN, LOGIN_ATTEMPT.IP.eq(ip), since) >= IP_LIMIT
+        return ipLocked || (login != null && accountLocked(login, userId, since))
+    }
+
+    private fun accountLocked(
+        login: String,
+        userId: Long?,
+        since: OffsetDateTime,
+    ): Boolean {
         val account = accountCondition(login, userId)
         val lastSuccess =
             db
@@ -45,12 +66,7 @@ class LoginAttempts(
                 .where(kind(AttemptKind.LOGIN), account, LOGIN_ATTEMPT.SUCCESS.isTrue)
                 .fetchOne(0, OffsetDateTime::class.java)
         val accountFrom = listOfNotNull(since, lastSuccess).max()
-        val accountFails = countFailures(AttemptKind.LOGIN, account, accountFrom)
-        val ipFails = countFailures(AttemptKind.LOGIN, LOGIN_ATTEMPT.IP.eq(ip), since)
-        if (accountFails >= ACCOUNT_LIMIT || ipFails >= IP_LIMIT) {
-            record(AttemptKind.LOGIN, login, userId, ip, success = false, reason = RATE_LIMITED)
-            throw ApiException(ErrorCode.RATE_LIMITED)
-        }
+        return countFailures(AttemptKind.LOGIN, account, accountFrom) >= ACCOUNT_LIMIT
     }
 
     fun checkPasswordReset(

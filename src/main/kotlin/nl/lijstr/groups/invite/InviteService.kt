@@ -133,8 +133,9 @@ class InviteService(
 
     /**
      * Logged out: proves the account with its password, then claims the invite. This is how
-     * deactivated people come back (import-mapping.md): the account is reactivated and logged in.
-     * The plain password login keeps refusing them.
+     * deactivated people come back (import-mapping.md): the account is reactivated and logged in,
+     * but only by an invite for existing users that isn't addressed to someone else. The plain
+     * password login keeps refusing them.
      */
     fun acceptWithPassword(
         token: String,
@@ -146,14 +147,15 @@ class InviteService(
         val ip = request.remoteAddr
         accounts.guardInviteAccept(ip)
         val invite = pendingRecorded(token, ip, newAccount = false)
-        val userId = accounts.verifyPassword(login, password, ip)
+        val account = accounts.verifyPassword(login, password, ip)
+        if (!account.active) requireReactivation(invite, account.email, ip, account.id)
         transactions.executeWithoutResult {
-            if (!invites.claim(invite.id, userId, now())) throw invalid("used")
-            accounts.reactivate(userId)
-            invite.groupId?.let { groups.addMember(it, userId) }
+            if (!invites.claim(invite.id, account.id, now())) throw invalid("used")
+            if (!account.active) accounts.reactivate(account.id)
+            invite.groupId?.let { groups.addMember(it, account.id) }
         }
-        accounts.recordInviteAccept(ip, userId, success = true)
-        return accounts.logIn(userId, request, response)
+        accounts.recordInviteAccept(ip, account.id, success = true)
+        return accounts.logIn(account.id, request, response)
     }
 
     fun url(invite: InviteRow): String = properties.link("$INVITE_PATH/${invite.token}")
@@ -170,6 +172,18 @@ class InviteService(
             accounts.recordInviteAccept(ip, null, success = false, reason = e.reason)
             throw e
         }
+
+    private fun requireReactivation(
+        invite: InviteRow,
+        email: String,
+        ip: String,
+        userId: Long,
+    ) {
+        val addressed = invite.email?.trim()?.equals(email.trim(), ignoreCase = true) ?: true
+        if (invite.forExistingUser && addressed) return
+        accounts.recordInviteAccept(ip, userId, success = false, reason = "not_for_account")
+        throw invalid("not_for_account")
+    }
 
     private fun pending(token: String): InviteRow {
         val invite = invites.findByToken(token) ?: throw invalid("unknown")

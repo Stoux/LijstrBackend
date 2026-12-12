@@ -16,6 +16,7 @@ class VisibilityService(
     private val groups: GroupRepository,
     private val users: UserDirectory,
 ) {
+    /** Whether [viewer] sees [owner]'s history (profile) of [kind] through [groupId]. */
     fun canSee(
         viewer: Long?,
         owner: Long,
@@ -24,20 +25,35 @@ class VisibilityService(
     ): Boolean {
         val group = facts(groupId)
         val ownerFacts = users.facts(listOf(owner))[owner]
-        return group != null && ownerFacts != null && VisibilityRules.canSee(viewer, ownerFacts, kind, group)
+        return group != null && ownerFacts != null &&
+            VisibilityRules.canSee(viewer, ownerFacts, kind, group, history = true)
     }
 
-    /** Everyone whose [kind] data [viewer] sees in [groupId]. */
+    /** Everyone whose [kind] data [viewer] sees in [groupId]'s lists (deactivated people not). */
     fun visibleOwners(
         viewer: Long?,
         kind: ContentKind,
         groupId: Long,
+    ): Set<Long> = owners(viewer, kind, groupId, history = false)
+
+    /** Everyone whose [kind] ratings and comments [viewer] sees on a title page through [groupId]. */
+    fun historyOwners(
+        viewer: Long?,
+        kind: ContentKind,
+        groupId: Long,
+    ): Set<Long> = owners(viewer, kind, groupId, history = true)
+
+    private fun owners(
+        viewer: Long?,
+        kind: ContentKind,
+        groupId: Long,
+        history: Boolean,
     ): Set<Long> {
         val group = facts(groupId)?.takeIf { VisibilityRules.canSeeGroup(viewer, it) } ?: return emptySet()
         return users
             .facts(group.memberIds)
             .values
-            .filter { VisibilityRules.canSee(viewer, it, kind, group) }
+            .filter { VisibilityRules.canSee(viewer, it, kind, group, history) }
             .mapTo(mutableSetOf()) { it.id }
     }
 
@@ -73,15 +89,11 @@ class VisibilityService(
         member: Boolean,
     ): Set<Long> {
         val group = facts(groupId) ?: return emptySet()
-        return if (member) {
-            group.memberIds
-        } else {
-            users
-                .facts(group.memberIds)
-                .values
-                .filter { VisibilityRules.canSeeMember(null, it, group) }
-                .mapTo(mutableSetOf()) { it.id }
-        }
+        return users
+            .facts(group.memberIds)
+            .values
+            .filter { if (member) it.active else VisibilityRules.canSeeMember(null, it, group) }
+            .mapTo(mutableSetOf()) { it.id }
     }
 
     /** The group behind [slug] when [viewer] may see it; null for unknown and hidden alike. */

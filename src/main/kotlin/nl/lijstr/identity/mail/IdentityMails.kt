@@ -21,6 +21,9 @@ enum class SecurityChange {
     PASSKEY_ADDED,
     PASSWORD_CHANGED,
     EMAIL_CHANGED,
+
+    /** To the new address after an e-mail change. */
+    EMAIL_NOW_YOURS,
 }
 
 /** Password reset and security notices, in the user's `ui_lang` (layout per `.audit/mockups/emails`). */
@@ -98,6 +101,16 @@ class IdentityMails(
                     } else {
                         "E-mail address changed" to
                             "The e-mail address of your account **${user.username}** was changed to $detail, $time."
+                    }
+                }
+
+                SecurityChange.EMAIL_NOW_YOURS -> {
+                    if (nl) {
+                        "E-mailadres gekoppeld" to
+                            "Dit adres hoort sinds $time bij je Lijstr-account **${user.username}**."
+                    } else {
+                        "E-mail address linked" to
+                            "Since $time this address belongs to your Lijstr account **${user.username}**."
                     }
                 }
             }

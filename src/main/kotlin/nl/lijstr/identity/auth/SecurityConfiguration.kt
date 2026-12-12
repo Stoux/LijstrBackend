@@ -146,22 +146,38 @@ class SecurityConfiguration {
     @Bean
     fun securityContextRepository(): SecurityContextRepository = HttpSessionSecurityContextRepository()
 
+    /** Secure unless the app runs on plain http (local docker), where the browser would drop it. */
     @Bean
-    fun csrfTokenRepository(): CsrfTokenRepository = CookieCsrfTokenRepository.withHttpOnlyFalse()
+    fun csrfTokenRepository(properties: LijstrProperties): CsrfTokenRepository =
+        CookieCsrfTokenRepository.withHttpOnlyFalse().apply {
+            setCookieCustomizer { it.sameSite("Lax").secure(properties.publicUrl.scheme != "http") }
+        }
 
     @Bean
     fun passwordEncoder(): PasswordEncoder = BCryptPasswordEncoder()
 
     @Bean
     fun sessionCookieSerializer(): CookieSerializer =
-        DefaultCookieSerializer().apply {
+        RememberMeCookies().apply {
             setCookieName("LIJSTR_SESSION")
             setUseHttpOnlyCookie(true)
             setUseSecureCookie(true)
             setSameSite("Lax")
             setCookiePath("/")
-            setRememberMeRequestAttribute(SessionLogin.REMEMBER_ME_ATTRIBUTE)
         }
+
+    /**
+     * Spring's own remember-me makes the cookie live forever; this one lives as long as the
+     * remember-me session can (90 days from login, as the cookie is only written then).
+     */
+    private class RememberMeCookies : DefaultCookieSerializer() {
+        override fun writeCookieValue(cookieValue: CookieSerializer.CookieValue) {
+            if (cookieValue.request.getAttribute(SessionLogin.REMEMBER_ME_ATTRIBUTE) != null) {
+                cookieValue.cookieMaxAge = SessionLogin.REMEMBER_ME.seconds.toInt()
+            }
+            super.writeCookieValue(cookieValue)
+        }
+    }
 
     companion object {
         const val WEBAUTHN = "/api/v1/auth/webauthn"
@@ -188,6 +204,13 @@ class SecurityConfiguration {
                 HttpMethod.GET to "/api/v1/titles/{id}/timeline",
                 HttpMethod.GET to "/api/v1/titles/{id}/comments",
                 HttpMethod.GET to "/api/v1/users/{username}/films",
+                HttpMethod.GET to "/api/v1/users/{username}/shows",
+                HttpMethod.GET to "/api/v1/groups/{slug}/shows",
+                HttpMethod.GET to "/api/v1/shows/{id}",
+                HttpMethod.GET to "/api/v1/shows/{id}/seasons/{n}",
+                HttpMethod.GET to "/api/v1/episodes/{id}",
+                // The secret token in the URL is the credential (calendar apps can't log in).
+                HttpMethod.GET to "/api/v1/ical/{token}.ics",
                 HttpMethod.POST to WEBHOOKS,
             )
 

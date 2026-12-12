@@ -21,6 +21,10 @@ import nl.lijstr.platform.error.ErrorCode
 import nl.lijstr.platform.jooq.Tables.PASSWORD_RESET
 import nl.lijstr.platform.security.Tokens
 import org.jooq.DSLContext
+import org.jooq.exception.DataAccessException
+import org.slf4j.LoggerFactory
+import org.springframework.beans.factory.annotation.Qualifier
+import org.springframework.core.task.TaskExecutor
 import org.springframework.http.HttpStatus
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.security.crypto.password.PasswordEncoder
@@ -55,7 +59,10 @@ class PasswordResetController(
     private val mails: IdentityMails,
     private val transactions: TransactionTemplate,
     private val clock: Clock,
+    @param:Qualifier("applicationTaskExecutor") private val executor: TaskExecutor,
 ) {
+    private val log = LoggerFactory.getLogger(javaClass)
+
     @PostMapping("/auth/password-reset")
     @ResponseStatus(HttpStatus.ACCEPTED)
     @Operation(
@@ -71,16 +78,23 @@ class PasswordResetController(
         val user = users.findByEmail(email)?.takeIf { it.active }
         attempts.record(AttemptKind.PASSWORD_RESET, email, user?.id, request.remoteAddr, success = user != null)
         if (user == null) return
-        val token = Tokens.random()
-        val now = OffsetDateTime.now(clock)
-        db
-            .insertInto(PASSWORD_RESET)
-            .set(PASSWORD_RESET.USER_ID, user.id)
-            .set(PASSWORD_RESET.TOKEN_HASH, Tokens.sha256(token))
-            .set(PASSWORD_RESET.CREATED_AT, now)
-            .set(PASSWORD_RESET.EXPIRES_AT, now.plus(VALIDITY))
-            .execute()
-        mails.passwordReset(user, token)
+        // Off the request thread: answering as fast as for an unknown address hides who has an account.
+        executor.execute {
+            val token = Tokens.random()
+            val now = OffsetDateTime.now(clock)
+            try {
+                db
+                    .insertInto(PASSWORD_RESET)
+                    .set(PASSWORD_RESET.USER_ID, user.id)
+                    .set(PASSWORD_RESET.TOKEN_HASH, Tokens.sha256(token))
+                    .set(PASSWORD_RESET.CREATED_AT, now)
+                    .set(PASSWORD_RESET.EXPIRES_AT, now.plus(VALIDITY))
+                    .execute()
+                mails.passwordReset(user, token)
+            } catch (e: DataAccessException) {
+                log.error("Storing a password reset failed", e)
+            }
+        }
     }
 
     @PostMapping("/auth/password-reset/confirm")
