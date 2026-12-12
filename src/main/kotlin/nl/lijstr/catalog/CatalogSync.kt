@@ -1,0 +1,107 @@
+package nl.lijstr.catalog
+
+import nl.lijstr.catalog.external.tmdb.TmdbClient
+import nl.lijstr.catalog.external.tmdb.TmdbKind
+import nl.lijstr.catalog.sync.GenreSnapshot
+import nl.lijstr.catalog.sync.GenreStore
+import nl.lijstr.catalog.sync.TitleStore
+import nl.lijstr.catalog.sync.TmdbMapper
+import org.springframework.stereotype.Service
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.concurrent.ConcurrentHashMap
+
+/** Pulls titles from TMDB into the catalog. The entry point for the importer, jobs and on-demand adds. */
+@Service
+class CatalogSync(
+    private val tmdb: TmdbClient,
+    private val store: TitleStore,
+    private val genreStore: GenreStore,
+) {
+    private val knownGenres: MutableSet<Int> = ConcurrentHashMap.newKeySet()
+
+    val enabled: Boolean get() = tmdb.enabled
+
+    /** The TMDB movie id for an IMDb id, null when TMDB has no movie for it. */
+    fun findMovieByImdb(imdbId: String): Long? =
+        tmdb
+            .findByImdbId(imdbId)
+            .movieResults
+            .firstOrNull()
+            ?.id
+
+    /** Fetches and stores a movie; a new row gets [preferredId]. Null when TMDB doesn't know the id. */
+    fun syncMovie(
+        tmdbId: Long,
+        preferredId: Long? = null,
+    ): Long? {
+        val movie = tmdb.movie(tmdbId) ?: return null
+        val snapshot = TmdbMapper.movie(movie, today())
+        ensureGenres(snapshot.genres)
+        return store.upsert(snapshot, preferredId)
+    }
+
+    /** The cheap show pass: details and seasons, episodes come later from the episode job. */
+    fun syncShow(tmdbId: Long): Long? {
+        val show = tmdb.show(tmdbId) ?: return null
+        val snapshot = TmdbMapper.show(show, today())
+        ensureGenres(snapshot.genres)
+        return store.upsert(snapshot)
+    }
+
+    /** Full seasons and episodes of a show already in the catalog. */
+    fun syncEpisodes(
+        titleId: Long,
+        tmdbId: Long,
+        seasonNumbers: List<Int>,
+    ) {
+        val seasons = tmdb.seasons(tmdbId, seasonNumbers)
+        store.upsertEpisodes(titleId, TmdbMapper.episodes(seasons))
+    }
+
+    /** TMDB search hits for the unmatched list: id, title and year. */
+    fun movieCandidates(
+        query: String,
+        year: Int?,
+    ): List<TitleCandidate> =
+        tmdb
+            .search(query, TmdbClient.EN)
+            .results
+            .filter { it.mediaType == "movie" }
+            .map {
+                TitleCandidate(
+                    it.id,
+                    it.title ?: it.originalTitle.orEmpty(),
+                    TmdbMapper.date(it.releaseDate)?.year,
+                )
+            }.sortedBy { c -> if (year != null && c.year == year) 0 else 1 }
+            .take(MAX_CANDIDATES)
+
+    private fun ensureGenres(genres: List<GenreSnapshot>) {
+        if (knownGenres.isEmpty()) knownGenres += genreStore.known()
+        if (genres.all { it.id in knownGenres }) return
+        val listed =
+            TmdbKind.entries
+                .flatMap { kind ->
+                    val nl = tmdb.genres(kind, TmdbClient.NL).associate { it.id to it.name }
+                    tmdb.genres(kind, TmdbClient.EN).map { it.id to ((nl[it.id] ?: it.name) to it.name) }
+                }.toMap()
+        // A genre missing from TMDB's lists still needs a row for the foreign key.
+        val names = genres.associate { it.id to (it.nameEn to it.nameEn) } + listed
+        genreStore.upsert(names)
+        knownGenres += names.keys
+    }
+
+    private fun today() = LocalDate.now(AMSTERDAM)
+
+    private companion object {
+        val AMSTERDAM: ZoneId = ZoneId.of("Europe/Amsterdam")
+        const val MAX_CANDIDATES = 5
+    }
+}
+
+data class TitleCandidate(
+    val tmdbId: Long,
+    val title: String,
+    val year: Int?,
+)

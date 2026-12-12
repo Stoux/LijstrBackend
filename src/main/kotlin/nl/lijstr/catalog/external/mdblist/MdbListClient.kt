@@ -110,7 +110,7 @@ data class MdbListItem(
             imdbId = imdb,
             metacritic = value("metacritic")?.toInt(),
             rottenTomatoes = value("tomatoes")?.toInt(),
-            letterboxd = value("letterboxd")?.let { BigDecimal.valueOf(it).setScale(1, RoundingMode.HALF_UP) },
+            letterboxd = value("letterboxd")?.let { BigDecimal.valueOf(it).setScale(2, RoundingMode.HALF_UP) },
         )
     }
 }

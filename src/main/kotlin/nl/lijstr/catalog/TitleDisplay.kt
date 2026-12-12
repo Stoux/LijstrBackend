@@ -33,8 +33,9 @@ object TitleDisplay {
         if (isLatin(original)) {
             return DisplayTitle(original, own?.takeUnless { it.equals(original, ignoreCase = true) })
         }
-        val readable = own ?: localized[Lang.EN]?.takeIf { it.isNotBlank() }
-        return if (readable == null || readable == original) {
+        // A stored text equal to the original means TMDB has no translation in that language.
+        val readable = listOfNotNull(own, localized[Lang.EN]).firstOrNull { it.isNotBlank() && it != original }
+        return if (readable == null) {
             DisplayTitle(original, null)
         } else {
             DisplayTitle(readable, original)

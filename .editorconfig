@@ -1,0 +1,5 @@
+root = true
+
+# Same limit as detekt's MaxLineLength, so ktlintFormat never joins lines past it.
+[*.{kt,kts}]
+max_line_length = 120

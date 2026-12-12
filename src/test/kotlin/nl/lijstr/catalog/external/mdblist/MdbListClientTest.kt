@@ -44,7 +44,7 @@ class MdbListClientTest {
         val haine = scores.single { it.tmdbId == 406L }
         assertEquals(84, haine.metacritic)
         assertEquals(96, haine.rottenTomatoes)
-        assertEquals(BigDecimal("4.2"), haine.letterboxd)
+        assertEquals(BigDecimal("4.24"), haine.letterboxd)
         assertEquals("tt0113247", haine.imdbId)
         val parasite = scores.single { it.tmdbId == 496243L }
         assertNull(parasite.metacritic)

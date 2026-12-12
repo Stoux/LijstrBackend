@@ -1,0 +1,291 @@
+package nl.lijstr.catalog.sync
+
+import nl.lijstr.catalog.Lang
+import nl.lijstr.platform.jooq.Tables.CREDIT
+import nl.lijstr.platform.jooq.Tables.EPISODE
+import nl.lijstr.platform.jooq.Tables.PERSON
+import nl.lijstr.platform.jooq.Tables.PROVIDER
+import nl.lijstr.platform.jooq.Tables.SEASON
+import nl.lijstr.platform.jooq.Tables.TITLE
+import nl.lijstr.platform.jooq.Tables.TITLE_GENRE
+import nl.lijstr.platform.jooq.Tables.TITLE_PROVIDER
+import nl.lijstr.platform.jooq.Tables.TITLE_TEXT
+import nl.lijstr.platform.jooq.Tables.VIDEO
+import org.jooq.DSLContext
+import org.jooq.impl.DSL
+import org.springframework.stereotype.Component
+import java.time.OffsetDateTime
+import java.time.ZoneOffset
+
+/** Writes [TitleSnapshot]s: the title row is upserted, its TMDB children replaced. Seasons and episodes are kept. */
+@Component
+class TitleStore(
+    private val dsl: DSLContext,
+) {
+    /** Upserts by (kind, tmdb_id); a new row takes [preferredId] when given (old movie ids on import). */
+    fun upsert(
+        snapshot: TitleSnapshot,
+        preferredId: Long? = null,
+    ): Long =
+        dsl.transactionResult { tx ->
+            val db = tx.dsl()
+            val id = upsertTitle(db, snapshot, preferredId)
+            writeTexts(db, id, snapshot)
+            writeGenres(db, id, snapshot.genres)
+            writeCredits(db, id, snapshot.credits)
+            writeVideos(db, id, snapshot.videos)
+            writeProviders(db, id, snapshot.providers)
+            writeSeasons(db, id, snapshot.seasons)
+            id
+        }
+
+    /** Full episode lists; TVmaze dates stay when TVmaze set them. */
+    fun upsertEpisodes(
+        titleId: Long,
+        episodes: List<EpisodeSnapshot>,
+    ) {
+        dsl.transaction { tx ->
+            val db = tx.dsl()
+            val seasonIds =
+                db
+                    .select(SEASON.NUMBER, SEASON.ID)
+                    .from(SEASON)
+                    .where(SEASON.TITLE_ID.eq(titleId))
+                    .fetchMap(SEASON.NUMBER, SEASON.ID)
+            episodes.filter { seasonIds[it.season.toShort()] != null }.chunked(BATCH).forEach { chunk ->
+                val insert =
+                    chunk.fold(
+                        db.insertInto(
+                            EPISODE,
+                            EPISODE.SEASON_ID,
+                            EPISODE.TITLE_ID,
+                            EPISODE.NUMBER,
+                            EPISODE.NAME,
+                            EPISODE.OVERVIEW,
+                            EPISODE.AIR_DATE,
+                            EPISODE.RUNTIME_MIN,
+                            EPISODE.STILL_PATH,
+                        ),
+                    ) { q, e ->
+                        q.values(
+                            seasonIds[e.season.toShort()],
+                            titleId,
+                            e.number.toShort(),
+                            e.name,
+                            e.overview,
+                            e.airDate,
+                            e.runtimeMin,
+                            e.stillPath,
+                        )
+                    }
+                insert
+                    .onConflict(EPISODE.SEASON_ID, EPISODE.NUMBER)
+                    .doUpdate()
+                    .set(EPISODE.NAME, DSL.excluded(EPISODE.NAME))
+                    .set(EPISODE.OVERVIEW, DSL.excluded(EPISODE.OVERVIEW))
+                    .set(
+                        EPISODE.AIR_DATE,
+                        DSL.`when`(EPISODE.AIR_DATE_TVMAZE, EPISODE.AIR_DATE).otherwise(DSL.excluded(EPISODE.AIR_DATE)),
+                    ).set(EPISODE.RUNTIME_MIN, DSL.excluded(EPISODE.RUNTIME_MIN))
+                    .set(EPISODE.STILL_PATH, DSL.excluded(EPISODE.STILL_PATH))
+                    .execute()
+            }
+            db
+                .update(TITLE)
+                .set(TITLE.EPISODES_SYNCED_AT, now())
+                .where(TITLE.ID.eq(titleId))
+                .execute()
+        }
+    }
+
+    private fun upsertTitle(
+        db: DSLContext,
+        s: TitleSnapshot,
+        preferredId: Long?,
+    ): Long {
+        val existing =
+            db
+                .select(TITLE.ID)
+                .from(TITLE)
+                .where(TITLE.KIND.eq(s.kind.db), TITLE.TMDB_ID.eq(s.tmdbId))
+                .fetchOne(TITLE.ID)
+        val values =
+            mapOf(
+                TITLE.KIND to s.kind.db,
+                TITLE.TMDB_ID to s.tmdbId,
+                TITLE.ORIGINAL_TITLE to s.originalTitle,
+                TITLE.ORIGINAL_LANGUAGE to s.originalLanguage,
+                TITLE.YEAR to s.year?.toShort(),
+                TITLE.RELEASE_DATE to s.releaseDate,
+                TITLE.RUNTIME_MIN to s.runtimeMin,
+                TITLE.STATUS to s.status,
+                TITLE.NL_CERTIFICATION to s.nlCertification,
+                TITLE.POSTER_PATH to s.posterPath,
+                TITLE.BACKDROP_PATH to s.backdropPath,
+                TITLE.LOGO_PATH to s.logoPath,
+                TITLE.REFRESH_TIER to s.refreshTier.db,
+                TITLE.REFRESHED_AT to now(),
+            ) + listOfNotNull(s.imdbId?.let { TITLE.IMDB_ID to it })
+        if (existing != null) {
+            db
+                .update(TITLE)
+                .set(values)
+                .where(TITLE.ID.eq(existing))
+                .execute()
+            return existing
+        }
+        val withId = if (preferredId != null) values + (TITLE.ID to preferredId) else values
+        return checkNotNull(
+            db
+                .insertInto(TITLE)
+                .set(withId)
+                .returning(TITLE.ID)
+                .fetchOne()
+                ?.id,
+        )
+    }
+
+    private fun writeTexts(
+        db: DSLContext,
+        id: Long,
+        s: TitleSnapshot,
+    ) {
+        Lang.entries.forEach { lang ->
+            val text = s.texts[lang] ?: TextSnapshot(null, null, null)
+            val update =
+                db
+                    .insertInto(TITLE_TEXT)
+                    .set(TITLE_TEXT.TITLE_ID, id)
+                    .set(TITLE_TEXT.LANG, lang.code)
+                    .set(TITLE_TEXT.TITLE, text.title ?: s.originalTitle)
+                    .set(TITLE_TEXT.OVERVIEW, text.overview)
+                    .set(TITLE_TEXT.TAGLINE, text.tagline)
+                    .onConflict(TITLE_TEXT.TITLE_ID, TITLE_TEXT.LANG)
+                    .doUpdate()
+                    .set(TITLE_TEXT.OVERVIEW, DSL.excluded(TITLE_TEXT.OVERVIEW))
+                    .set(TITLE_TEXT.TAGLINE, DSL.excluded(TITLE_TEXT.TAGLINE))
+            // Without a TMDB title the stored one stays (it may be the old Lijstr Dutch title).
+            if (text.title != null) update.set(TITLE_TEXT.TITLE, text.title).execute() else update.execute()
+        }
+    }
+
+    private fun writeGenres(
+        db: DSLContext,
+        id: Long,
+        genres: List<GenreSnapshot>,
+    ) {
+        db.deleteFrom(TITLE_GENRE).where(TITLE_GENRE.TITLE_ID.eq(id)).execute()
+        if (genres.isEmpty()) return
+        genres
+            .distinctBy { it.id }
+            .fold(db.insertInto(TITLE_GENRE, TITLE_GENRE.TITLE_ID, TITLE_GENRE.GENRE_ID)) { q, g -> q.values(id, g.id) }
+            .execute()
+    }
+
+    private fun writeCredits(
+        db: DSLContext,
+        id: Long,
+        credits: List<CreditSnapshot>,
+    ) {
+        db.deleteFrom(CREDIT).where(CREDIT.TITLE_ID.eq(id)).execute()
+        if (credits.isEmpty()) return
+        val personIds = mutableMapOf<Int, Long>()
+        credits.distinctBy { it.personTmdbId }.chunked(BATCH).forEach { chunk ->
+            chunk
+                .fold(db.insertInto(PERSON, PERSON.TMDB_ID, PERSON.NAME, PERSON.PROFILE_PATH)) { q, c ->
+                    q.values(c.personTmdbId, c.name, c.profilePath)
+                }.onConflict(PERSON.TMDB_ID)
+                .doUpdate()
+                .set(PERSON.NAME, DSL.excluded(PERSON.NAME))
+                .set(PERSON.PROFILE_PATH, DSL.excluded(PERSON.PROFILE_PATH))
+                .returningResult(PERSON.TMDB_ID, PERSON.ID)
+                .fetch()
+                .forEach { personIds[it.value1()!!] = it.value2()!! }
+        }
+        credits.chunked(BATCH).forEach { chunk ->
+            chunk
+                .fold(
+                    db.insertInto(CREDIT, CREDIT.TITLE_ID, CREDIT.PERSON_ID, CREDIT.ROLE, CREDIT.CHARACTER, CREDIT.ORD),
+                ) { q, c ->
+                    q.values(id, personIds.getValue(c.personTmdbId), c.role.db, c.character, c.ord?.toShort())
+                }.execute()
+        }
+    }
+
+    private fun writeVideos(
+        db: DSLContext,
+        id: Long,
+        videos: List<VideoSnapshot>,
+    ) {
+        db.deleteFrom(VIDEO).where(VIDEO.TITLE_ID.eq(id)).execute()
+        if (videos.isEmpty()) return
+        videos
+            .fold(
+                db.insertInto(VIDEO, VIDEO.TITLE_ID, VIDEO.YOUTUBE_KEY, VIDEO.LANG, VIDEO.KIND, VIDEO.OFFICIAL),
+            ) { q, v ->
+                q.values(id, v.youtubeKey, v.lang, v.kind, v.official)
+            }.execute()
+    }
+
+    private fun writeProviders(
+        db: DSLContext,
+        id: Long,
+        providers: List<ProviderSnapshot>,
+    ) {
+        db.deleteFrom(TITLE_PROVIDER).where(TITLE_PROVIDER.TITLE_ID.eq(id)).execute()
+        if (providers.isEmpty()) return
+        providers
+            .distinctBy { it.id }
+            .fold(db.insertInto(PROVIDER, PROVIDER.ID, PROVIDER.NAME, PROVIDER.LOGO_PATH)) { q, p ->
+                q.values(p.id, p.name, p.logoPath)
+            }.onConflict(PROVIDER.ID)
+            .doUpdate()
+            .set(PROVIDER.NAME, DSL.excluded(PROVIDER.NAME))
+            .set(PROVIDER.LOGO_PATH, DSL.excluded(PROVIDER.LOGO_PATH))
+            .execute()
+        providers
+            .fold(
+                db.insertInto(
+                    TITLE_PROVIDER,
+                    TITLE_PROVIDER.TITLE_ID,
+                    TITLE_PROVIDER.PROVIDER_ID,
+                    TITLE_PROVIDER.OFFER,
+                ),
+            ) { q, p ->
+                q.values(id, p.id, p.offer)
+            }.execute()
+    }
+
+    private fun writeSeasons(
+        db: DSLContext,
+        id: Long,
+        seasons: List<SeasonSnapshot>,
+    ) {
+        if (seasons.isEmpty()) return
+        seasons
+            .fold(
+                db.insertInto(
+                    SEASON,
+                    SEASON.TITLE_ID,
+                    SEASON.NUMBER,
+                    SEASON.NAME,
+                    SEASON.AIR_DATE,
+                    SEASON.EPISODE_COUNT,
+                    SEASON.POSTER_PATH,
+                ),
+            ) { q, s -> q.values(id, s.number.toShort(), s.name, s.airDate, s.episodeCount?.toShort(), s.posterPath) }
+            .onConflict(SEASON.TITLE_ID, SEASON.NUMBER)
+            .doUpdate()
+            .set(SEASON.NAME, DSL.excluded(SEASON.NAME))
+            .set(SEASON.AIR_DATE, DSL.excluded(SEASON.AIR_DATE))
+            .set(SEASON.EPISODE_COUNT, DSL.excluded(SEASON.EPISODE_COUNT))
+            .set(SEASON.POSTER_PATH, DSL.excluded(SEASON.POSTER_PATH))
+            .execute()
+    }
+
+    private fun now() = OffsetDateTime.now(ZoneOffset.UTC)
+
+    private companion object {
+        const val BATCH = 500
+    }
+}

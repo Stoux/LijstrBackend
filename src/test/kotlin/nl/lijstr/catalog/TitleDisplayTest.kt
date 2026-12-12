@@ -31,6 +31,8 @@ class TitleDisplayTest {
         val spirited = TitleDisplay.of("千と千尋の神隠し", mapOf(Lang.EN to "Spirited Away"), Lang.NL)
         assertEquals(DisplayTitle("Spirited Away", "千と千尋の神隠し"), spirited)
         assertEquals(DisplayTitle("Брат", null), TitleDisplay.of("Брат", emptyMap(), Lang.NL))
+        val untranslated = mapOf(Lang.NL to "기생충", Lang.EN to "Parasite")
+        assertEquals(DisplayTitle("Parasite", "기생충"), TitleDisplay.of("기생충", untranslated, Lang.NL))
     }
 
     @Test

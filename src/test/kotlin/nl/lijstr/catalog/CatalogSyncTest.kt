@@ -1,0 +1,187 @@
+package nl.lijstr.catalog
+
+import io.mockk.every
+import io.mockk.mockk
+import nl.lijstr.TestcontainersConfiguration
+import nl.lijstr.catalog.external.ExternalApiConfiguration
+import nl.lijstr.catalog.external.fixture
+import nl.lijstr.catalog.external.tmdb.TmdbClient
+import nl.lijstr.catalog.external.tmdb.TmdbFindResult
+import nl.lijstr.catalog.external.tmdb.TmdbGenre
+import nl.lijstr.catalog.external.tmdb.TmdbListItem
+import nl.lijstr.catalog.external.tmdb.TmdbMovie
+import nl.lijstr.catalog.external.tmdb.TmdbPage
+import nl.lijstr.catalog.external.tmdb.TmdbSeason
+import nl.lijstr.catalog.external.tmdb.TmdbShow
+import nl.lijstr.catalog.sync.GenreStore
+import nl.lijstr.catalog.sync.TitleStore
+import nl.lijstr.platform.jooq.Tables.CREDIT
+import nl.lijstr.platform.jooq.Tables.EPISODE
+import nl.lijstr.platform.jooq.Tables.GENRE
+import nl.lijstr.platform.jooq.Tables.SEASON
+import nl.lijstr.platform.jooq.Tables.TITLE
+import nl.lijstr.platform.jooq.Tables.TITLE_PROVIDER
+import nl.lijstr.platform.jooq.Tables.TITLE_TEXT
+import org.jooq.DSLContext
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.context.annotation.Import
+import tools.jackson.databind.JsonNode
+import java.time.LocalDate
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+@SpringBootTest
+@Import(TestcontainersConfiguration::class)
+class CatalogSyncTest(
+    @Autowired store: TitleStore,
+    @Autowired genres: GenreStore,
+    @Autowired private val dsl: DSLContext,
+) {
+    private val mapper = ExternalApiConfiguration.snakeCaseMapper()
+    private val tmdb = mockk<TmdbClient>()
+    private val sync = CatalogSync(tmdb, store, genres)
+
+    init {
+        every { tmdb.enabled } returns true
+        every { tmdb.movie(406) } returns mapper.readValue(fixture("tmdb/movie-406.json"), TmdbMovie::class.java)
+        every { tmdb.movie(496243) } returns mapper.readValue(fixture("tmdb/movie-496243.json"), TmdbMovie::class.java)
+        every { tmdb.movie(1) } returns null
+        every { tmdb.show(95396) } returns mapper.readValue(fixture("tmdb/tv-95396.json"), TmdbShow::class.java)
+        every { tmdb.genres(any(), TmdbClient.NL) } returns listOf(TmdbGenre(18, "Drama"), TmdbGenre(35, "Komedie"))
+        every { tmdb.genres(any(), TmdbClient.EN) } returns listOf(TmdbGenre(18, "Drama"), TmdbGenre(35, "Comedy"))
+    }
+
+    @Test
+    fun `stores a movie under the preferred id and keeps it on refresh`() {
+        val id = assertNotNull(sync.syncMovie(406, preferredId = 1406))
+        assertEquals(1406L, id)
+        assertEquals(id, sync.syncMovie(406, preferredId = 9999))
+
+        val title = dsl.selectFrom(TITLE).where(TITLE.ID.eq(id)).fetchSingle()
+        assertEquals("movie", title.kind)
+        assertEquals("16", title.nlCertification)
+        assertEquals(3.toShort(), title.refreshTier)
+        assertNotNull(title.refreshedAt)
+        val texts = dsl.selectFrom(TITLE_TEXT).where(TITLE_TEXT.TITLE_ID.eq(id)).fetchMap(TITLE_TEXT.LANG)
+        assertEquals("La Haine", texts.getValue("nl").title)
+        assertTrue(texts.getValue("nl").overview!!.startsWith("Tijdens"))
+        assertTrue(dsl.fetchCount(CREDIT, CREDIT.TITLE_ID.eq(id)) > 12)
+        assertEquals(7, dsl.fetchCount(TITLE_PROVIDER, TITLE_PROVIDER.TITLE_ID.eq(id)))
+        assertEquals(
+            "Komedie",
+            dsl
+                .select(GENRE.NAME_NL)
+                .from(GENRE)
+                .where(GENRE.ID.eq(35))
+                .fetchSingle()
+                .value1(),
+        )
+
+        // An old Dutch title survives a refresh when TMDB has none.
+        val nl = TITLE_TEXT.TITLE_ID.eq(id).and(TITLE_TEXT.LANG.eq("nl"))
+        dsl
+            .update(TITLE_TEXT)
+            .set(TITLE_TEXT.TITLE, "De Haat")
+            .where(nl)
+            .execute()
+        sync.syncMovie(406)
+        assertEquals(
+            "De Haat",
+            dsl
+                .select(TITLE_TEXT.TITLE)
+                .from(TITLE_TEXT)
+                .where(nl)
+                .fetchSingle()
+                .value1(),
+        )
+    }
+
+    @Test
+    fun `a translated title wins`() {
+        val id = assertNotNull(sync.syncMovie(496243))
+        val texts = dsl.selectFrom(TITLE_TEXT).where(TITLE_TEXT.TITLE_ID.eq(id)).fetchMap(TITLE_TEXT.LANG)
+        assertEquals("Parasite", texts.getValue("nl").title)
+        assertEquals(
+            "기생충",
+            dsl
+                .select(TITLE.ORIGINAL_TITLE)
+                .from(TITLE)
+                .where(TITLE.ID.eq(id))
+                .fetchSingle()
+                .value1(),
+        )
+    }
+
+    @Test
+    fun `unknown TMDB id is null`() {
+        assertNull(sync.syncMovie(1))
+    }
+
+    @Test
+    fun `show cheap pass then episodes, TVmaze dates kept`() {
+        val id = assertNotNull(sync.syncShow(95396))
+        assertEquals(4, dsl.fetchCount(SEASON, SEASON.TITLE_ID.eq(id)))
+        assertEquals(0, dsl.fetchCount(EPISODE, EPISODE.TITLE_ID.eq(id)))
+
+        val node = mapper.readTree(fixture("tmdb/tv-95396-seasons.json"))
+        val seasons =
+            listOf(
+                1,
+                2,
+            ).map { mapper.treeToValue(node.get("season/$it") as JsonNode, TmdbSeason::class.java) }
+        every { tmdb.seasons(95396, listOf(1, 2)) } returns seasons
+        sync.syncEpisodes(id, 95396, listOf(1, 2))
+        assertEquals(19, dsl.fetchCount(EPISODE, EPISODE.TITLE_ID.eq(id)))
+
+        val seasonOne = dsl.select(SEASON.ID).from(SEASON).where(SEASON.TITLE_ID.eq(id), SEASON.NUMBER.eq(1))
+        val pilot = EPISODE.SEASON_ID.`in`(seasonOne).and(EPISODE.NUMBER.eq(1))
+        val nlDate = LocalDate.of(2022, 2, 18)
+        dsl
+            .update(EPISODE)
+            .set(EPISODE.AIR_DATE, nlDate)
+            .set(EPISODE.AIR_DATE_TVMAZE, true)
+            .where(pilot)
+            .execute()
+        sync.syncEpisodes(id, 95396, listOf(1, 2))
+        assertEquals(
+            nlDate,
+            dsl
+                .select(EPISODE.AIR_DATE)
+                .from(EPISODE)
+                .where(pilot)
+                .fetchSingle()
+                .value1(),
+        )
+        assertNotNull(
+            dsl
+                .select(TITLE.EPISODES_SYNCED_AT)
+                .from(TITLE)
+                .where(TITLE.ID.eq(id))
+                .fetchSingle()
+                .value1(),
+        )
+    }
+
+    @Test
+    fun `find and candidates`() {
+        every { tmdb.findByImdbId("tt0113247") } returns TmdbFindResult(listOf(TmdbListItem(406)))
+        every { tmdb.findByImdbId("tt0") } returns TmdbFindResult()
+        assertEquals(406L, sync.findMovieByImdb("tt0113247"))
+        assertNull(sync.findMovieByImdb("tt0"))
+
+        every { tmdb.search("Concert", TmdbClient.EN) } returns
+            TmdbPage(
+                results =
+                    listOf(
+                        TmdbListItem(1, mediaType = "movie", title = "Concert", releaseDate = "2019-01-01"),
+                        TmdbListItem(2, mediaType = "tv", name = "Concert"),
+                        TmdbListItem(3, mediaType = "movie", title = "Concert", releaseDate = "2020-05-01"),
+                    ),
+            )
+        assertEquals(listOf(3L, 1L), sync.movieCandidates("Concert", 2020).map { it.tmdbId })
+    }
+}
