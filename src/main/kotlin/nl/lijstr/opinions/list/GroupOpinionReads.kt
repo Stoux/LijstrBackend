@@ -32,6 +32,8 @@ data class TitleOps(
     val ops: Map<Long, List<Op>>,
     /** Comments per title by the given people. */
     val comments: Map<Long, Int>,
+    /** Day of the newest of those comments per title. */
+    val commented: Map<Long, LocalDate> = emptyMap(),
 )
 
 /** Answers, latest scores and comment activity of a set of people on a set of titles. */
@@ -75,6 +77,12 @@ class GroupOpinionReads(
                 .fetch()
         val lastComments = commentRows.associate { (it.value1() to it.value2()) to it.value4() }
         val comments = commentRows.groupBy({ it.value1() }, { it.value3() }).mapValues { it.value.sum() }
+        val commented =
+            commentRows
+                .groupBy(
+                    { it.value1() },
+                    { it.value4() },
+                ).mapValues { day(*it.value.toTypedArray()) }
         val ops =
             (states.keys + ratings.keys).groupBy({ it.first }, { it.second }).mapValues { (titleId, users) ->
                 users.distinct().sorted().map { user ->
@@ -95,7 +103,48 @@ class GroupOpinionReads(
                     )
                 }
             }
-        return TitleOps(ops, comments)
+        return TitleOps(ops, comments, commented.mapNotNull { (id, d) -> d?.let { id to it } }.toMap())
+    }
+
+    /** Per title, the newest answer, score or comment by [owners]: picks the rows a head needs. */
+    fun lastActivity(
+        titleIds: Collection<Long>,
+        owners: Collection<Long>,
+        membersOnly: Boolean,
+    ): Map<Long, LocalDate> {
+        if (titleIds.isEmpty() || owners.isEmpty()) return emptyMap()
+        val titles = DSL.any(*titleIds.toTypedArray())
+        val people = DSL.any(*owners.toTypedArray())
+        val visible = if (membersOnly) DSL.noCondition() else COMMENT.VISIBILITY.eq("public")
+        val answered =
+            db
+                .select(TITLE_STATE.TITLE_ID, DSL.max(TITLE_STATE.ANSWERED_AT))
+                .from(TITLE_STATE)
+                .where(TITLE_STATE.TITLE_ID.eq(titles), TITLE_STATE.USER_ID.eq(people))
+                .groupBy(TITLE_STATE.TITLE_ID)
+        val rated =
+            db
+                .select(RATING.TITLE_ID, DSL.max(RATING.CREATED_AT))
+                .from(RATING)
+                .where(
+                    RATING.TITLE_ID.eq(titles),
+                    RATING.USER_ID.eq(people),
+                    RATING.LATEST.isTrue,
+                    RATING.SEASON_ID.isNull,
+                ).groupBy(RATING.TITLE_ID)
+        val commented =
+            db
+                .select(COMMENT.TITLE_ID, DSL.max(COMMENT.CREATED_AT))
+                .from(COMMENT)
+                .where(COMMENT.TITLE_ID.eq(titles), COMMENT.AUTHOR_ID.eq(people), COMMENT.DELETED_AT.isNull, visible)
+                .groupBy(COMMENT.TITLE_ID)
+        return answered
+            .unionAll(rated)
+            .unionAll(commented)
+            .fetch()
+            .groupBy({ it.value1() }, { it.value2() })
+            .mapNotNull { (id, at) -> day(*at.toTypedArray())?.let { id to it } }
+            .toMap()
     }
 
     private fun day(vararg at: OffsetDateTime?): LocalDate? =

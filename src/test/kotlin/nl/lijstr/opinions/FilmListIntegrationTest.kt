@@ -103,27 +103,32 @@ class FilmListIntegrationTest : IntegrationTest() {
     }
 
     @Test
-    fun `head gives the newest rows without an ETag, cold and from the cache`() {
+    fun `head gives the most recently active rows without an ETag, cold and from the cache`() {
         val me = fixtures.user()
         val (groupId, slug) = fixtures.group(members = arrayOf(me))
         val films = (1..4).map { fixtures.movie("Film $it", 2020, 7.0, null, groupId) }
         fixtures.show("Serie op de lijst", listOf(1), 0, 0, "ended", groupId)
         films.forEachIndexed { i, id ->
             db.execute(
-                "update group_title set added_at = now() - interval '$i day' " +
+                "update group_title set added_at = now() - interval '${i + 5} day' " +
                     "where title_id = $id and group_id = $groupId",
             )
         }
         val api = loggedIn(me)
+        api.post("/api/v1/titles/${films[3]}/log", mapOf("mode" to "new", "rating" to mapOf("s" to 7.0)))
+        api.post("/api/v1/titles/${films[2]}/comments", mapOf("bodyMd" to "Nog iemand?"))
 
         val cold = api.get("/api/v1/groups/$slug/films?head=2")
-        api.get("/api/v1/groups/$slug/films")
+        val full = api.get("/api/v1/groups/$slug/films")
         val cached = api.get("/api/v1/groups/$slug/films?head=2")
 
+        // Same day: the more recently added first.
         listOf(cold, cached).forEach {
-            assertEquals(films.take(2), it.body["rows"].values().map { row -> row["id"].asLong() })
+            assertEquals(listOf(films[2], films[3]), it.body["rows"].values().map { row -> row["id"].asLong() })
             assertNull(it.raw.getHeader("ETag"))
         }
+        val activity = full.body["rows"].values().associate { it["id"].asLong() to it["activity"].asString() }
+        assertTrue(activity.getValue(films[0]) < activity.getValue(films[2]))
     }
 
     @Test

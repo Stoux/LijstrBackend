@@ -27,6 +27,7 @@ import nl.lijstr.platform.cache.ContentVersions
 import nl.lijstr.watching.Watches
 import org.springframework.stereotype.Service
 import java.time.LocalDate
+import java.time.OffsetDateTime
 import java.time.ZoneId
 
 @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -49,6 +50,8 @@ data class FilmRow(
     val groupN: Int,
     val comments: Int,
     val ops: List<Op>,
+    /** Newest day of: added, anyone's answer, score, review or comment. The default sort (newest first). */
+    val activity: LocalDate,
 )
 
 /** The shared part of the Films list: the same for every member, cached per version. */
@@ -112,8 +115,8 @@ class FilmLists(
     }
 
     /**
-     * The [n] most recently added rows, for a first paint before the full snapshot: cut from the
-     * cached snapshot when there is one, else built for just those titles.
+     * The [n] most recently active rows (the default sort), for a first paint before the full
+     * snapshot: cut from the cached snapshot when there is one, else built for just those titles.
      */
     fun head(
         group: ViewedGroup,
@@ -123,7 +126,7 @@ class FilmLists(
         val version = versions.of(group.ref.id)
         val key = "films-${group.ref.id}-$version-${if (group.member) "m" else "p"}-${lang.code}"
         val full = cache.getIfPresent(key) ?: build(group, version, lang, n)
-        return full.copy(rows = full.rows.sortedByDescending { it.addedAt }.take(n))
+        return full.copy(rows = full.rows.sortedWith(ACTIVITY_ORDER).take(n))
     }
 
     fun overlay(
@@ -190,18 +193,26 @@ class FilmLists(
         head: Int? = null,
     ): FilmSnapshot {
         val listed = groupLists.titles(group.ref.id)
-        // Shows share the group list: take a margin so enough films are left after filtering.
-        val all = head?.let { n -> listed.sortedByDescending { it.addedAt }.take(n * HEAD_MARGIN) } ?: listed
+        val owners = visibility.sharedOwners(ContentKind.MOVIES, group.ref.id, group.member)
+        // A head takes the most recently active; shows share the group list, so keep a margin of candidates.
+        val all =
+            head?.let { n ->
+                val active = opinions.lastActivity(listed.map { it.titleId }, owners, group.member)
+                listed
+                    .sortedByDescending { maxOf(day(it.addedAt), active[it.titleId] ?: LocalDate.MIN) }
+                    .take(n * HEAD_MARGIN)
+            } ?: listed
         val listMeta = catalog.listMeta(all.map { it.titleId }, lang)
         val meta = listMeta.titles.filterValues { it.kind == TitleKind.MOVIE }
         val entries = all.filter { it.titleId in meta }
-        val owners = visibility.sharedOwners(ContentKind.MOVIES, group.ref.id, group.member)
         val read = opinions.read(meta.keys, owners, membersOnly = group.member)
         val rows =
             entries.mapNotNull { entry ->
                 val film = meta[entry.titleId] ?: return@mapNotNull null
                 val ops = read.ops[film.id].orEmpty().map { it.copy(noScoreOk = null) }
                 val avg = Scores.average(ops.mapNotNull { it.s })
+                val added = day(entry.addedAt)
+                val activity = (listOfNotNull(added, read.commented[film.id]) + ops.mapNotNull { it.d }).max()
                 FilmRow(
                     film.id,
                     film.title,
@@ -215,12 +226,13 @@ class FilmLists(
                     film.genres,
                     film.providers,
                     film.people,
-                    entry.addedAt.atZoneSameInstant(AMSTERDAM).toLocalDate(),
+                    added,
                     entry.addedBy,
                     avg?.value,
                     avg?.n ?: 0,
                     read.comments[film.id] ?: 0,
                     ops,
+                    activity,
                 )
             }
         return FilmSnapshot(
@@ -234,9 +246,15 @@ class FilmLists(
         )
     }
 
+    private fun day(at: OffsetDateTime): LocalDate = at.atZoneSameInstant(AMSTERDAM).toLocalDate()
+
     private companion object {
         const val CACHED = 32L
         const val HEAD_MARGIN = 3
         val AMSTERDAM: ZoneId = ZoneId.of("Europe/Amsterdam")
+
+        /** The default sort: most recent activity, then most recently added, then id. */
+        val ACTIVITY_ORDER =
+            compareByDescending<FilmRow> { it.activity }.thenByDescending { it.addedAt }.thenByDescending { it.id }
     }
 }
