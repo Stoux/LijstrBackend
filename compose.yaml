@@ -26,6 +26,11 @@ services:
       LIJSTR_DB_PASSWORD: ${LIJSTR_DB_PASSWORD:?set LIJSTR_DB_PASSWORD in .env}
       LIJSTR_PUBLIC_URL: ${LIJSTR_PUBLIC_URL:-http://127.0.0.1:8088}
       SENTRY_DSN: ${SENTRY_DSN:-}
+      POSTMARK_TOKEN: ${POSTMARK_TOKEN:-}
+      LIJSTR_MAIL_FROM: ${LIJSTR_MAIL_FROM:-Lijstr <noreply@lijstr.nl>}
+      # Without Postmark: the host's Mailpit.
+      LIJSTR_SMTP_HOST: ${LIJSTR_SMTP_HOST:-host.docker.internal}
+      LIJSTR_SMTP_PORT: ${LIJSTR_SMTP_PORT:-1025}
     depends_on:
       db:
         condition: service_healthy
