@@ -3,12 +3,15 @@ package nl.lijstr.social.inbox
 import nl.lijstr.groups.GroupTitleAdded
 import nl.lijstr.groups.MemberJoined
 import nl.lijstr.groups.permission.VisibilityService
+import nl.lijstr.opinions.BehindNudge
 import nl.lijstr.opinions.CommentPosted
 import nl.lijstr.opinions.ReactionAdded
+import nl.lijstr.opinions.SeriesNudge
 import nl.lijstr.social.calculation.InboxKind
 import nl.lijstr.social.safely
 import nl.lijstr.watching.WatchedWith
 import org.slf4j.LoggerFactory
+import org.springframework.context.event.EventListener
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
@@ -106,6 +109,21 @@ class InboxWriter(
                     Notice(it, InboxKind.GROUP_MEMBER, event.userId, null, ref, "member:${event.groupId}:${today()}"),
                 )
             }
+        }
+
+    @EventListener
+    fun on(event: SeriesNudge) =
+        safely("series nudge") {
+            val kind = InboxKind.of(event.kind) ?: return@safely
+            val ref = mapOf("episodeId" to event.episodeId, "season" to event.season)
+            notifier.notify(Notice(event.userId, kind, null, event.titleId, ref, event.key, once = true))
+        }
+
+    @EventListener
+    fun on(event: BehindNudge) =
+        safely("behind") {
+            val ref = mapOf("open" to event.open, "titleIds" to event.titleIds)
+            notifier.notify(Notice(event.userId, InboxKind.BEHIND, null, null, ref, event.key, once = true))
         }
 
     private fun others(

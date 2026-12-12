@@ -60,3 +60,25 @@ data class WishAdded(
     val userId: Long,
     val titleId: Long,
 )
+
+/**
+ * The daily series check found something for someone: `new_episode`, `new_season`,
+ * `reminder_quiet` (stopped at [episodeId]?) or `reminder_season` ([season] done, no score).
+ * [key] is the same every day for the same thing, so it's told once.
+ */
+data class SeriesNudge(
+    val userId: Long,
+    val titleId: Long,
+    val kind: String,
+    val episodeId: Long?,
+    val season: Int?,
+    val key: String,
+)
+
+/** Weekly: [open] titles wait for an answer in your groups ([titleIds]: the newest few). */
+data class BehindNudge(
+    val userId: Long,
+    val open: Int,
+    val titleIds: List<Long>,
+    val key: String,
+)

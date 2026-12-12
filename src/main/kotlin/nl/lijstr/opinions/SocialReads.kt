@@ -1,8 +1,11 @@
 package nl.lijstr.opinions
 
+import nl.lijstr.groups.permission.VisibilityService
+import nl.lijstr.identity.UserGroupsLookup
 import nl.lijstr.opinions.calculation.Reaction
 import nl.lijstr.opinions.comment.Feedback
 import nl.lijstr.opinions.comment.FeedbackTarget
+import nl.lijstr.opinions.list.FilmLists
 import nl.lijstr.opinions.series.SeriesProgress
 import nl.lijstr.platform.jooq.Tables.COMMENT
 import nl.lijstr.platform.jooq.Tables.RATING
@@ -45,13 +48,40 @@ data class Spot(
     val episodeId: Long?,
 )
 
-/** What the social module reads of ratings, comments and series progress. */
+/** Films waiting for your answer across your groups ("Openstaand", to do). */
+data class Behind(
+    val open: Int,
+    /** Some of them, for posters. */
+    val titleIds: List<Long>,
+)
+
+/** What the social module reads of ratings, comments, Openstaand and series progress. */
 @Service
 class SocialReads(
     private val db: DSLContext,
     private val feedback: Feedback,
     private val progress: SeriesProgress,
+    private val films: FilmLists,
+    private val groups: UserGroupsLookup,
+    private val visibility: VisibilityService,
 ) {
+    fun behind(
+        userId: Long,
+        posters: Int,
+    ): Behind {
+        val open =
+            groups
+                .groupsOf(userId)
+                .mapNotNull { visibility.visibleGroup(userId, it.slug)?.takeIf { group -> group.moviesEnabled } }
+                .flatMap {
+                    films
+                        .outstanding(it, userId)
+                        .first.todo
+                        .map { title -> title.titleId }
+                }.distinct()
+        return Behind(open.size, open.take(posters))
+    }
+
     fun ratings(
         ids: Collection<Long>,
         viewer: Long?,

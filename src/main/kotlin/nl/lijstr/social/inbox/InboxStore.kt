@@ -25,6 +25,8 @@ data class Notice(
     val titleId: Long?,
     val ref: Map<String, Any?> = emptyMap(),
     val bundleKey: String? = null,
+    /** Told at most once per [bundleKey], read or not (daily checks find the same thing again). */
+    val once: Boolean = false,
 )
 
 @Repository
@@ -64,6 +66,11 @@ class InboxStore(
             store()
         }
     }
+
+    fun told(
+        userId: Long,
+        bundleKey: String,
+    ): Boolean = db.fetchExists(INBOX_ITEM, INBOX_ITEM.USER_ID.eq(userId), INBOX_ITEM.BUNDLE_KEY.eq(bundleKey))
 
     fun page(
         userId: Long,

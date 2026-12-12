@@ -26,8 +26,10 @@ class Notifier(
     private val json: JsonMapper,
 ) {
     fun notify(notice: Notice) {
+        if (notice.once && notice.bundleKey?.let { store.told(notice.userId, it) } == true) return
         val channels = channels(notice.userId, notice.kind)
-        if (channels.inbox || channels.digest) store.write(notice, channels)
+        // A once-notice is always stored (hidden when inbox is off) to remember it was told.
+        if (channels.inbox || channels.digest || notice.once) store.write(notice, channels)
         if (channels.inbox) live.badge(notice.userId) { store.badge(notice.userId) }
         if (channels.push) push.send(notice.userId, message(notice))
     }
