@@ -50,6 +50,56 @@ class VisibilityService(
         groupId: Long,
     ): Boolean = facts(groupId)?.let { VisibilityRules.canSeeGroup(viewer, it) } ?: false
 
+    /**
+     * The owners every member, or with [member] false every outsider, sees. The same for all of
+     * them, so a list can be built once and shared; the viewer's own data comes separately.
+     */
+    fun sharedOwners(
+        kind: ContentKind,
+        groupId: Long,
+        member: Boolean,
+    ): Set<Long> {
+        val group = facts(groupId) ?: return emptySet()
+        return users
+            .facts(group.memberIds)
+            .values
+            .filter { VisibilityRules.isShared(it, kind, group) && (member || (group.public && it.profilePublic)) }
+            .mapTo(mutableSetOf()) { it.id }
+    }
+
+    /** The member list as every member, or every outsider, sees it. */
+    fun listedMembers(
+        groupId: Long,
+        member: Boolean,
+    ): Set<Long> {
+        val group = facts(groupId) ?: return emptySet()
+        return if (member) {
+            group.memberIds
+        } else {
+            users
+                .facts(group.memberIds)
+                .values
+                .filter { VisibilityRules.canSeeMember(null, it, group) }
+                .mapTo(mutableSetOf()) { it.id }
+        }
+    }
+
+    /** The group behind [slug] when [viewer] may see it; null for unknown and hidden alike. */
+    fun visibleGroup(
+        viewer: Long?,
+        slug: String,
+    ): ViewedGroup? {
+        val group = groups.findBySlug(slug) ?: return null
+        val facts =
+            GroupFacts(group.id, group.public, group.moviesEnabled, group.showsEnabled, groups.memberIds(group.id))
+        return ViewedGroup(
+            group.ref(),
+            viewer != null && viewer in facts.memberIds,
+            group.moviesEnabled,
+            group.showsEnabled,
+        ).takeIf { VisibilityRules.canSeeGroup(viewer, facts) }
+    }
+
     /** The members [viewer] gets to see listed (non-members only see public profiles). */
     fun visibleMembers(
         viewer: Long?,

@@ -35,7 +35,10 @@ class ApiClient(
         body: Any?,
     ) = call(HttpMethod.PATCH, path, body)
 
-    fun put(path: String) = call(HttpMethod.PUT, path)
+    fun put(
+        path: String,
+        body: Any? = null,
+    ) = call(HttpMethod.PUT, path, body)
 
     fun delete(path: String) = call(HttpMethod.DELETE, path)
 

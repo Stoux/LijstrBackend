@@ -1,0 +1,236 @@
+package nl.lijstr.opinions.comment
+
+import com.fasterxml.jackson.annotation.JsonInclude
+import nl.lijstr.catalog.Catalog
+import nl.lijstr.groups.permission.ContentKind
+import nl.lijstr.groups.permission.ViewedGroup
+import nl.lijstr.groups.permission.VisibilityService
+import nl.lijstr.identity.UserDirectory
+import nl.lijstr.identity.UserGroupsLookup
+import nl.lijstr.identity.UserRef
+import nl.lijstr.opinions.OpinionChanged
+import nl.lijstr.opinions.requireTitle
+import nl.lijstr.platform.error.ApiException
+import nl.lijstr.platform.error.ErrorCode
+import nl.lijstr.platform.jooq.Tables.COMMENT
+import nl.lijstr.platform.jooq.Tables.RATING
+import nl.lijstr.platform.jooq.tables.records.CommentRecord
+import org.jooq.Condition
+import org.jooq.DSLContext
+import org.springframework.context.ApplicationEventPublisher
+import org.springframework.stereotype.Service
+import java.time.Clock
+import java.time.OffsetDateTime
+
+@JsonInclude(JsonInclude.Include.NON_NULL)
+data class Comment(
+    val id: Long,
+    val author: UserRef,
+    /** Null once deleted; the stub stays so replies keep their place. */
+    val bodyMd: String?,
+    val spoiler: Boolean,
+    val visibility: String,
+    val parentId: Long?,
+    /** The rating version this reply answered, for "Eerdere rating" grouping. */
+    val ratingId: Long?,
+    val createdAt: OffsetDateTime,
+    val editedAt: OffsetDateTime?,
+    val deleted: Boolean,
+)
+
+/** Whose thread: a person's entry on the title, or the title's discussion. */
+sealed interface Thread {
+    data class Person(
+        val userId: Long,
+    ) : Thread
+
+    data object Discussion : Thread
+}
+
+data class NewComment(
+    val bodyMd: String,
+    val spoiler: Boolean,
+    val visibility: String,
+    val thread: Thread,
+    val parentId: Long?,
+)
+
+/**
+ * Replies on a person's entry per title (one flat thread, also without a rating) and the title
+ * discussion with one level of replies. Only people the viewer may see in the group show.
+ */
+@Service
+class Comments(
+    private val db: DSLContext,
+    private val catalog: Catalog,
+    private val visibility: VisibilityService,
+    private val users: UserDirectory,
+    private val coMembers: UserGroupsLookup,
+    private val events: ApplicationEventPublisher,
+    private val clock: Clock,
+) {
+    fun thread(
+        viewer: Long?,
+        group: ViewedGroup,
+        titleId: Long,
+        thread: Thread,
+    ): List<Comment> {
+        val visible = visibility.visibleOwners(viewer, ContentKind.MOVIES, group.ref.id)
+        if (thread is Thread.Person && thread.userId !in visible) throw ApiException(ErrorCode.NOT_FOUND)
+        val records =
+            db
+                .selectFrom(COMMENT)
+                .where(COMMENT.TITLE_ID.eq(titleId), where(thread), COMMENT.AUTHOR_ID.`in`(visible))
+                .and(
+                    if (group.member) {
+                        org.jooq.impl.DSL
+                            .noCondition()
+                    } else {
+                        COMMENT.VISIBILITY.eq("public")
+                    },
+                ).orderBy(COMMENT.CREATED_AT, COMMENT.ID)
+                .fetch()
+        val refs = users.refs(records.map { it.authorId }.toSet()).associateBy { it.id }
+        return records.mapNotNull { record -> refs[record.authorId]?.let { record.toComment(it) } }
+    }
+
+    fun post(
+        author: Long,
+        titleId: Long,
+        comment: NewComment,
+    ): Comment {
+        catalog.requireTitle(titleId)
+        val thread = comment.thread
+        val ratingId =
+            when (thread) {
+                is Thread.Person -> {
+                    requirePerson(author, thread.userId)
+                    latestRating(thread.userId, titleId)
+                }
+
+                Thread.Discussion -> {
+                    null
+                }
+            }
+        comment.parentId?.let { requireParent(it, titleId, thread) }
+        val record =
+            db.newRecord(COMMENT).apply {
+                authorId = author
+                this.titleId = titleId
+                onUserId = (thread as? Thread.Person)?.userId
+                this.ratingId = ratingId
+                parentId = comment.parentId
+                bodyMd = comment.bodyMd.trim()
+                spoiler = comment.spoiler
+                visibility = comment.visibility
+                createdAt = OffsetDateTime.now(clock)
+                store()
+            }
+        events.publishEvent(OpinionChanged(author, titleId))
+        return record.toComment(users.refs(listOf(author)).single())
+    }
+
+    fun edit(
+        author: Long,
+        id: Long,
+        bodyMd: String,
+        spoiler: Boolean,
+    ): Comment {
+        val record = own(author, id)
+        record.bodyMd = bodyMd.trim()
+        record.spoiler = spoiler
+        record.editedAt = OffsetDateTime.now(clock)
+        record.store()
+        events.publishEvent(OpinionChanged(author, record.titleId))
+        return record.toComment(users.refs(listOf(author)).single())
+    }
+
+    fun delete(
+        author: Long,
+        id: Long,
+    ) {
+        val record = own(author, id)
+        record.deletedAt = OffsetDateTime.now(clock)
+        record.store()
+        events.publishEvent(OpinionChanged(author, record.titleId))
+    }
+
+    private fun own(
+        author: Long,
+        id: Long,
+    ): CommentRecord =
+        db
+            .selectFrom(
+                COMMENT,
+            ).where(COMMENT.ID.eq(id), COMMENT.AUTHOR_ID.eq(author), COMMENT.DELETED_AT.isNull)
+            .fetchOne()
+            ?: throw ApiException(ErrorCode.NOT_FOUND)
+
+    // You reply on your own entry or on someone you share a group with.
+    private fun requirePerson(
+        author: Long,
+        person: Long,
+    ) {
+        if (person != author && person !in coMembers.coMemberIds(author)) throw ApiException(ErrorCode.NOT_FOUND)
+    }
+
+    private fun requireParent(
+        parentId: Long,
+        titleId: Long,
+        thread: Thread,
+    ) {
+        val ok =
+            thread == Thread.Discussion &&
+                db.fetchExists(
+                    COMMENT,
+                    COMMENT.ID.eq(parentId),
+                    COMMENT.TITLE_ID.eq(titleId),
+                    COMMENT.PARENT_ID.isNull,
+                    where(thread),
+                )
+        if (!ok) throw ApiException(ErrorCode.BAD_REQUEST, "Replies go one level deep, in the discussion", "bad_parent")
+    }
+
+    private fun latestRating(
+        userId: Long,
+        titleId: Long,
+    ): Long? =
+        db
+            .select(RATING.ID)
+            .from(RATING)
+            .where(
+                RATING.USER_ID.eq(userId),
+                RATING.TITLE_ID.eq(titleId),
+                RATING.SEASON_ID.isNull,
+                RATING.LATEST.isTrue,
+            ).fetchOne(RATING.ID)
+
+    private fun where(thread: Thread): Condition =
+        when (thread) {
+            is Thread.Person -> {
+                COMMENT.ON_USER_ID.eq(thread.userId)
+            }
+
+            Thread.Discussion -> {
+                COMMENT.ON_USER_ID.isNull
+                    .and(COMMENT.SEASON_ID.isNull)
+                    .and(COMMENT.EPISODE_ID.isNull)
+            }
+        }
+
+    private fun CommentRecord.toComment(author: UserRef): Comment {
+        val gone = deletedAt != null
+        return Comment(
+            id,
+            author,
+            if (gone) null else bodyMd,
+            spoiler,
+            visibility,
+            parentId,
+            ratingId,
+            createdAt,
+            editedAt,
+            gone,
+        )
+    }
+}

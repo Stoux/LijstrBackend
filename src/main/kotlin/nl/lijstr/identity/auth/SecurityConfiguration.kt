@@ -182,6 +182,12 @@ class SecurityConfiguration {
                 // Logged in, or logged out with login + password (reactivates a deactivated account).
                 HttpMethod.POST to "/api/v1/invites/{token}/accept-existing",
                 HttpMethod.GET to "/api/v1/groups/{slug}",
+                HttpMethod.GET to "/api/v1/groups/{slug}/films",
+                // Public groups show their titles to everyone; who's in them follows VisibilityService.
+                HttpMethod.GET to "/api/v1/titles/{id}",
+                HttpMethod.GET to "/api/v1/titles/{id}/timeline",
+                HttpMethod.GET to "/api/v1/titles/{id}/comments",
+                HttpMethod.GET to "/api/v1/users/{username}/films",
                 HttpMethod.POST to WEBHOOKS,
             )
 

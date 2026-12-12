@@ -13,6 +13,10 @@ out/
 # OS
 .DS_Store
 
+# JVM crash and heap dumps
+*.hprof
+hs_err_pid*.log
+
 # Local config and secrets
 .env
 *.local.yaml

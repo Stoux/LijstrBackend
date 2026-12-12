@@ -3,10 +3,15 @@ package nl.lijstr.support
 import nl.lijstr.identity.Permission
 import nl.lijstr.platform.jooq.Tables.APP_USER
 import nl.lijstr.platform.jooq.Tables.GROUP_MEMBER
+import nl.lijstr.platform.jooq.Tables.GROUP_TITLE
+import nl.lijstr.platform.jooq.Tables.SEEN_SUGGESTION
+import nl.lijstr.platform.jooq.Tables.TITLE
+import nl.lijstr.platform.jooq.Tables.TITLE_TEXT
 import nl.lijstr.platform.jooq.Tables.USER_GROUP
 import nl.lijstr.platform.jooq.Tables.USER_PERMISSION
 import nl.lijstr.platform.jooq.Tables.USER_SETTING
 import org.jooq.DSLContext
+import java.math.BigDecimal
 import java.time.OffsetDateTime
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -90,7 +95,62 @@ class Fixtures(
             .execute()
     }
 
+    /** A catalog movie with English and Dutch text, optionally on group lists. */
+    fun movie(
+        title: String = "Testfilm",
+        year: Int = 2020,
+        imdb: Double? = 7.0,
+        nlTitle: String? = null,
+        vararg groupIds: Long,
+    ): Long {
+        val id =
+            db
+                .insertInto(TITLE)
+                .set(TITLE.KIND, "movie")
+                .set(TITLE.TMDB_ID, tmdbCounter.incrementAndGet())
+                .set(TITLE.ORIGINAL_TITLE, title)
+                .set(TITLE.YEAR, year.toShort())
+                .set(TITLE.RUNTIME_MIN, 110)
+                .set(TITLE.IMDB_RATING, imdb?.let(BigDecimal::valueOf))
+                .returning(TITLE.ID)
+                .fetchOne()!!
+                .id
+        db
+            .insertInto(
+                TITLE_TEXT,
+            ).set(TITLE_TEXT.TITLE_ID, id)
+            .set(TITLE_TEXT.LANG, "en")
+            .set(TITLE_TEXT.TITLE, title)
+            .execute()
+        db
+            .insertInto(TITLE_TEXT)
+            .set(TITLE_TEXT.TITLE_ID, id)
+            .set(TITLE_TEXT.LANG, "nl")
+            .set(TITLE_TEXT.TITLE, nlTitle ?: title)
+            .execute()
+        groupIds.forEach { onGroupList(it, id) }
+        return id
+    }
+
+    fun onGroupList(
+        groupId: Long,
+        titleId: Long,
+    ) {
+        db
+            .insertInto(GROUP_TITLE)
+            .set(GROUP_TITLE.GROUP_ID, groupId)
+            .set(GROUP_TITLE.TITLE_ID, titleId)
+            .execute()
+    }
+
+    fun suggestions(
+        userId: Long,
+        titleId: Long,
+    ): Int = db.fetchCount(SEEN_SUGGESTION, SEEN_SUGGESTION.USER_ID.eq(userId), SEEN_SUGGESTION.TITLE_ID.eq(titleId))
+
     companion object {
+        private val tmdbCounter = AtomicInteger(1_000_000)
+
         private val counter = AtomicInteger()
 
         /** A legacy-style `$2a$10$` BCrypt hash, as the old site stored them. */

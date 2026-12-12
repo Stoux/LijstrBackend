@@ -1,6 +1,7 @@
 package nl.lijstr.identity.account
 
 import nl.lijstr.identity.Permission
+import nl.lijstr.platform.cache.ContentVersions
 import nl.lijstr.platform.db.eqCitext
 import nl.lijstr.platform.jooq.Tables.APP_USER
 import nl.lijstr.platform.jooq.Tables.PASSKEY
@@ -15,6 +16,7 @@ import java.time.OffsetDateTime
 @Repository
 class UserRepository(
     private val db: DSLContext,
+    private val versions: ContentVersions,
 ) {
     fun findById(id: Long): UserAccount? =
         db
@@ -107,6 +109,7 @@ class UserRepository(
                 .set(changes)
                 .where(APP_USER.ID.eq(id))
                 .execute()
+            versions.bumpAll()
         }
     }
 
@@ -130,6 +133,7 @@ class UserRepository(
             .set(APP_USER.DEACTIVATED_AT, deactivatedAt)
             .where(APP_USER.ID.eq(id))
             .execute()
+        versions.bumpAll()
     }
 
     fun touchLastSeen(
@@ -173,6 +177,7 @@ class UserRepository(
                 .onConflictDoNothing()
                 .execute()
         }
+        versions.bumpAll()
     }
 
     fun passkeyCount(id: Long): Int = db.fetchCount(PASSKEY, PASSKEY.USER_ID.eq(id))

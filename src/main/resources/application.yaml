@@ -35,6 +35,11 @@ server:
   port: 8090
   forward-headers-strategy: native
   shutdown: graceful
+  # The Films snapshot is ~1.5 MB of JSON at 1,900 titles; it compresses ~8x.
+  compression:
+    enabled: true
+    mime-types: application/json,application/problem+json
+    min-response-size: 2KB
 
 lijstr:
   public-url: ${LIJSTR_PUBLIC_URL:http://127.0.0.1:8088}

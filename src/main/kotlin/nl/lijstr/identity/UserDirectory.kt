@@ -30,6 +30,9 @@ class UserDirectory(
 
     fun idOf(username: String): Long? = users.findByUsername(username)?.id
 
+    /** "nl" or "en"; Dutch for unknown people. */
+    fun uiLang(id: Long): String = users.findById(id)?.uiLang ?: "nl"
+
     private fun UserAccount.toPerson() = Initials.Person(id, displayName, initials)
 
     private fun UserAccount.toRef(initials: String) = UserRef(id, username, displayName, initials)
