@@ -181,7 +181,7 @@ class EpisodePages(
     private fun people(
         viewer: Long?,
         group: ViewedGroup?,
-    ): Set<Long> = group?.let { visibility.visibleOwners(viewer, ContentKind.SHOWS, it.ref.id) }.orEmpty()
+    ): Set<Long> = group?.let { visibility.historyOwners(viewer, ContentKind.SHOWS, it.ref.id) }.orEmpty()
 
     private fun grid(
         people: Set<Long>,

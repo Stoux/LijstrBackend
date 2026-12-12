@@ -47,29 +47,41 @@ data class GroupFacts(
  * - Your own data is always visible to you wherever you can see the group.
  * - The viewer's own permission doesn't matter for seeing: without it you see the group at the
  *   member level, your data just isn't shared.
+ * - Deactivated people drop out of lists, member lists and pickers. What they already wrote
+ *   stays on title pages and their profile while [KEEP_DEACTIVATED_HISTORY] holds.
  */
 object VisibilityRules {
+    /** Pending Leon's call (QA M1 #3): false hides deactivated people everywhere. */
+    const val KEEP_DEACTIVATED_HISTORY = true
+
     fun canSeeGroup(
         viewer: Long?,
         group: GroupFacts,
     ): Boolean = group.public || isMember(viewer, group)
 
+    /** Whether [owner]'s [kind] data is shared in [group]; [history] = on title pages, not in lists. */
     fun isShared(
         owner: UserFacts,
         kind: ContentKind,
         group: GroupFacts,
-    ): Boolean = owner.id in group.memberIds && kind.permission in owner.permissions && group.enabled(kind)
+        history: Boolean = false,
+    ): Boolean =
+        owner.id in group.memberIds &&
+            kind.permission in owner.permissions &&
+            group.enabled(kind) &&
+            (owner.active || (history && KEEP_DEACTIVATED_HISTORY))
 
     fun canSee(
         viewer: Long?,
         owner: UserFacts,
         kind: ContentKind,
         group: GroupFacts,
+        history: Boolean = false,
     ): Boolean =
         when {
             !canSeeGroup(viewer, group) -> false
             viewer == owner.id -> true
-            !isShared(owner, kind, group) -> false
+            !isShared(owner, kind, group, history) -> false
             else -> isMember(viewer, group) || owner.profilePublic
         }
 
@@ -81,6 +93,7 @@ object VisibilityRules {
     ): Boolean =
         canSeeGroup(viewer, group) &&
             member.id in group.memberIds &&
+            member.active &&
             (isMember(viewer, group) || member.profilePublic)
 
     private fun isMember(

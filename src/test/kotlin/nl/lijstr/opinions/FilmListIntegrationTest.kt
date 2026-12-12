@@ -83,6 +83,26 @@ class FilmListIntegrationTest : IntegrationTest() {
     }
 
     @Test
+    fun `deactivated people leave the list and member list, their rating stays on the title page`() {
+        val me = fixtures.user()
+        val gone = fixtures.user()
+        val (groupId, slug) = fixtures.group(members = arrayOf(me, gone))
+        val film = fixtures.movie("Testfilm", 2020, 7.0, null, groupId)
+        loggedIn(gone).put("/api/v1/titles/$film/state", mapOf("a" to "yes"))
+        db.execute("update app_user set deactivated_at = now() where id = ${gone.id}")
+        val api = loggedIn(me)
+
+        val group = api.get("/api/v1/groups/$slug")
+        val list = api.get("/api/v1/groups/$slug/films")
+        val page = api.get("/api/v1/titles/$film?group=$slug")
+
+        assertEquals(listOf(me.id), group.body["members"].values().map { it["id"].asLong() })
+        assertEquals(listOf(me.id), list.body["members"].values().map { it["id"].asLong() })
+        assertTrue(list.body["rows"][0]["ops"].values().none { it["u"].asLong() == gone.id })
+        assertEquals(listOf(gone.id), page.body["people"].values().map { it["user"]["id"].asLong() })
+    }
+
+    @Test
     fun `a logged playback changes the ETag too`() {
         val me = fixtures.user()
         val (groupId, slug) = fixtures.group(members = arrayOf(me))

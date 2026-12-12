@@ -114,7 +114,7 @@ class ShowPages(
         val group = groupFor(viewer, titleId, slug)
         val listed = viewer?.let(groups::groupsOf) ?: listOfNotNull(group?.ref)
         val entries = groupLists.entries(titleId, listed.map { it.id })
-        val people = group?.let { visibility.visibleOwners(viewer, ContentKind.SHOWS, it.ref.id) }.orEmpty()
+        val people = group?.let { visibility.historyOwners(viewer, ContentKind.SHOWS, it.ref.id) }.orEmpty()
         val persons = progress.of(people, listOf(titleId))
         val facts = progress.facts(listOf(titleId))
         val scores = scoring.of(people, facts, progress.today())

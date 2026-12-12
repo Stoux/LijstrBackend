@@ -22,7 +22,7 @@ class UserDirectory(
         if (ids.isEmpty()) return emptyMap()
         val permissions = users.permissionsOf(ids)
         return users.findAll(ids.toSet()).associate {
-            it.id to UserFacts(it.id, permissions[it.id].orEmpty(), it.profilePublic)
+            it.id to UserFacts(it.id, permissions[it.id].orEmpty(), it.profilePublic, it.active)
         }
     }
 

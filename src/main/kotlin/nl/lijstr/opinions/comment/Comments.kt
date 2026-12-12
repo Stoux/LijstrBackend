@@ -85,7 +85,7 @@ class Comments(
         titleId: Long,
         thread: Thread,
     ): List<Comment> {
-        val visible = visibility.visibleOwners(viewer, kindOf(titleId), group.ref.id)
+        val visible = visibility.historyOwners(viewer, kindOf(titleId), group.ref.id)
         if (thread is Thread.Person && thread.userId !in visible) throw ApiException(ErrorCode.NOT_FOUND)
         val records =
             db

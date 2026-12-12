@@ -59,7 +59,7 @@ class TitleTimeline(
         group: ViewedGroup,
         titleId: Long,
     ): List<TimelineEvent> {
-        val people = visibility.visibleOwners(viewer, ContentKind.MOVIES, group.ref.id)
+        val people = visibility.historyOwners(viewer, ContentKind.MOVIES, group.ref.id)
         return (
             ratings(titleId, people, group.member) + comments(titleId, people, group.member) +
                 watched(titleId, people) +
