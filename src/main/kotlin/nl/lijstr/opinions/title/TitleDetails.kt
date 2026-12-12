@@ -13,7 +13,10 @@ import nl.lijstr.identity.UserRef
 import nl.lijstr.lists.Lists
 import nl.lijstr.lists.TitleListEntry
 import nl.lijstr.opinions.calculation.Answer
+import nl.lijstr.opinions.calculation.Reaction
 import nl.lijstr.opinions.calculation.Scores
+import nl.lijstr.opinions.comment.Feedback
+import nl.lijstr.opinions.comment.FeedbackTarget
 import nl.lijstr.opinions.langFor
 import nl.lijstr.opinions.write.MyTitle
 import nl.lijstr.opinions.write.MyTitles
@@ -23,6 +26,7 @@ import nl.lijstr.platform.error.ErrorCode
 import nl.lijstr.platform.jooq.Tables.COMMENT
 import nl.lijstr.platform.jooq.Tables.RATING
 import nl.lijstr.platform.jooq.Tables.TITLE_STATE
+import nl.lijstr.platform.jooq.tables.records.RatingRecord
 import org.jooq.DSLContext
 import org.jooq.impl.DSL
 import org.springframework.stereotype.Service
@@ -55,6 +59,11 @@ data class PersonOpinion(
     val at: OffsetDateTime?,
     val replies: Int,
     val lastReplyAt: OffsetDateTime?,
+    /** The current version, to react on. */
+    val ratingId: Long?,
+    /** "bewerkt" */
+    val editedAt: OffsetDateTime?,
+    val reactions: List<Reaction>,
     val earlier: List<RatingVersion>,
 )
 
@@ -81,6 +90,7 @@ class TitleDetails(
     private val groups: UserGroupsLookup,
     private val users: UserDirectory,
     private val myTitles: MyTitles,
+    private val feedback: Feedback,
     private val userLists: Lists,
 ) {
     fun of(
@@ -158,6 +168,8 @@ class TitleDetails(
                 .fetch()
                 .associate { it.value1() to (it.value2() to it.value3()) }
         val refs = users.refs(states.keys + ratings.keys + threads.keys).associateBy { it.id }
+        val latestIds = ratings.values.mapNotNull { versions -> versions.firstOrNull { it.latest }?.id }
+        val reactions = feedback.reactions(FeedbackTarget.RATING, latestIds, viewer)
         return refs.values
             .map { user ->
                 val state = states[user.id]
@@ -174,21 +186,16 @@ class TitleDetails(
                     at = latest?.createdAt ?: state?.answeredAt,
                     replies = thread?.first ?: 0,
                     lastReplyAt = thread?.second,
-                    earlier =
-                        versions.filter { !it.latest }.map {
-                            RatingVersion(
-                                it.id,
-                                it.score?.toDouble(),
-                                it.review?.takeIf { _ ->
-                                    readable(it.visibility)
-                                },
-                                it.createdAt,
-                                it.supersededAt,
-                            )
-                        },
+                    ratingId = latest?.id,
+                    editedAt = latest?.editedAt,
+                    reactions = latest?.let { reactions[it.id] }.orEmpty(),
+                    earlier = versions.filter { !it.latest }.map { it.version(readable(it.visibility)) },
                 )
             }.sortedWith(ORDER)
     }
+
+    private fun RatingRecord.version(readable: Boolean) =
+        RatingVersion(id, score?.toDouble(), review?.takeIf { readable }, createdAt, supersededAt)
 
     private companion object {
         /** Scores high to low, then seen, wil zien, niet gezien / weet niet, nothing. */

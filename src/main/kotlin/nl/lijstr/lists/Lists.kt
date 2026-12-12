@@ -17,6 +17,7 @@ import nl.lijstr.platform.jooq.Tables.LIST_ITEM
 import nl.lijstr.platform.jooq.tables.records.ListRecord
 import org.jooq.DSLContext
 import org.jooq.impl.DSL
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.text.Normalizer
@@ -66,6 +67,14 @@ data class ListOverview(
     val groups: List<ListSummary>,
 )
 
+/** A title went onto a list; [groupId] set for a group's list. */
+data class ListItemAdded(
+    val listId: Long,
+    val titleId: Long,
+    val userId: Long,
+    val groupId: Long?,
+)
+
 /** A list you can put a title on, for "Op een lijst" on the title page. */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 data class TitleListEntry(
@@ -88,6 +97,7 @@ class Lists(
     private val groups: UserGroupsLookup,
     private val visibility: VisibilityService,
     private val catalog: Catalog,
+    private val events: ApplicationEventPublisher,
 ) {
     fun overview(viewer: Long): ListOverview {
         val groupIds = groups.groupsOf(viewer).map { it.id }
@@ -218,16 +228,18 @@ class Lists(
                     ?: -1
             ) +
                 1
-        db
-            .insertInto(LIST_ITEM)
-            .set(LIST_ITEM.LIST_ID, id)
-            .set(LIST_ITEM.TITLE_ID, titleId)
-            .set(LIST_ITEM.POSITION, next)
-            .set(LIST_ITEM.ADDED_BY, viewer)
-            .set(LIST_ITEM.NOTE, note?.trim()?.takeIf { it.isNotEmpty() })
-            .onConflictDoNothing()
-            .execute()
+        val added =
+            db
+                .insertInto(LIST_ITEM)
+                .set(LIST_ITEM.LIST_ID, id)
+                .set(LIST_ITEM.TITLE_ID, titleId)
+                .set(LIST_ITEM.POSITION, next)
+                .set(LIST_ITEM.ADDED_BY, viewer)
+                .set(LIST_ITEM.NOTE, note?.trim()?.takeIf { it.isNotEmpty() })
+                .onConflictDoNothing()
+                .execute() > 0
         touch(record)
+        if (added) events.publishEvent(ListItemAdded(id, titleId, viewer, record.ownerGroupId))
     }
 
     fun note(

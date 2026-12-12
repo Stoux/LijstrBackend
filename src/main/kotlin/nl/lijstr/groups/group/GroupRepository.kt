@@ -1,5 +1,6 @@
 package nl.lijstr.groups.group
 
+import nl.lijstr.groups.MemberJoined
 import nl.lijstr.identity.GroupRef
 import nl.lijstr.platform.cache.ContentVersions
 import nl.lijstr.platform.db.eqCitext
@@ -7,6 +8,7 @@ import nl.lijstr.platform.jooq.Tables.GROUP_MEMBER
 import nl.lijstr.platform.jooq.Tables.USER_GROUP
 import nl.lijstr.platform.jooq.tables.records.UserGroupRecord
 import org.jooq.DSLContext
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Repository
 
 data class GroupRow(
@@ -32,6 +34,7 @@ data class GroupChanges(
 class GroupRepository(
     private val db: DSLContext,
     private val versions: ContentVersions,
+    private val events: ApplicationEventPublisher,
 ) {
     fun findById(id: Long): GroupRow? =
         db
@@ -109,13 +112,15 @@ class GroupRepository(
         groupId: Long,
         userId: Long,
     ) {
-        db
-            .insertInto(GROUP_MEMBER)
-            .set(GROUP_MEMBER.GROUP_ID, groupId)
-            .set(GROUP_MEMBER.USER_ID, userId)
-            .onConflictDoNothing()
-            .execute()
+        val joined =
+            db
+                .insertInto(GROUP_MEMBER)
+                .set(GROUP_MEMBER.GROUP_ID, groupId)
+                .set(GROUP_MEMBER.USER_ID, userId)
+                .onConflictDoNothing()
+                .execute() > 0
         versions.bump(listOf(groupId))
+        if (joined) events.publishEvent(MemberJoined(groupId, userId))
     }
 
     fun removeMember(

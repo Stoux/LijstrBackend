@@ -13,8 +13,11 @@ import nl.lijstr.identity.UserDirectory
 import nl.lijstr.identity.UserGroupsLookup
 import nl.lijstr.identity.UserRef
 import nl.lijstr.opinions.calculation.Answer
+import nl.lijstr.opinions.calculation.Reaction
 import nl.lijstr.opinions.calculation.Scores
 import nl.lijstr.opinions.calculation.SeasonScores
+import nl.lijstr.opinions.comment.Feedback
+import nl.lijstr.opinions.comment.FeedbackTarget
 import nl.lijstr.opinions.langFor
 import nl.lijstr.opinions.title.ListEntry
 import nl.lijstr.opinions.title.TitleMeta
@@ -73,6 +76,10 @@ data class ShowPerson(
     val lastReplyAt: OffsetDateTime?,
     /** Their season scores and reviews ("Meningen"); replies via the thread API with `on` + `season`. */
     val seasons: List<PersonSeason>,
+    /** Their series rating, to react on. */
+    val ratingId: Long? = null,
+    val editedAt: OffsetDateTime? = null,
+    val reactions: List<Reaction> = emptyList(),
 )
 
 @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -83,6 +90,9 @@ data class PersonSeason(
     val spoiler: Boolean,
     val at: OffsetDateTime,
     val replies: Int,
+    val ratingId: Long,
+    val editedAt: OffsetDateTime?,
+    val reactions: List<Reaction>,
 )
 
 @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -116,6 +126,7 @@ class ShowPages(
     private val groupLists: GroupLists,
     private val groups: UserGroupsLookup,
     private val users: UserDirectory,
+    private val feedback: Feedback,
 ) {
     fun show(
         viewer: Long?,
@@ -135,7 +146,7 @@ class ShowPages(
         val scores = scoring.of(people, facts, progress.today())
         val readable = { v: String -> group?.member == true || v == "public" }
         val others = people - setOfNotNull(viewer)
-        val showPeople = showPeople(titleId, others, persons, scores, readable, group?.member == true)
+        val showPeople = showPeople(titleId, others, persons, scores, viewer, group?.member == true)
         val mine = viewer?.let { myShows.of(it, titleId) }
         val seriesScores = people.mapNotNull { scores[it to titleId]?.series?.value }
         val avg = Scores.average(seriesScores)
@@ -230,12 +241,22 @@ class ShowPages(
         others: Set<Long>,
         persons: Map<Pair<Long, Long>, PersonShow>,
         scores: Map<Pair<Long, Long>, PersonScores>,
-        readable: (String) -> Boolean,
+        viewer: Long?,
         member: Boolean,
     ): List<ShowPerson> {
+        val readable = { v: String -> member || v == "public" }
         val threads = threads(titleId, others, member)
         val seasonNumbers = shows.seasonNumbers(listOf(titleId)).mapValues { it.value.second }
         val refs = users.refs(others).associateBy { it.id }
+        val ratingIds =
+            others.flatMap { u ->
+                scores[u to titleId]
+                    ?.let {
+                        listOfNotNull(it.seriesRating) +
+                            it.seasonRatings.values
+                    }.orEmpty()
+            }
+        val reactions = feedback.reactions(FeedbackTarget.RATING, ratingIds.map { it.id }, viewer)
         return others
             .mapNotNull { u ->
                 val person = persons[u to titleId] ?: return@mapNotNull null
@@ -246,7 +267,17 @@ class ShowPages(
                     score.seasonRatings.toSortedMap().map { (n, r) ->
                         val thread = threads[u to seasonNumbers.entries.firstOrNull { it.value == n }?.key]
                         val review = r.review?.takeIf { readable(r.visibility) }
-                        PersonSeason(n, r.score?.toDouble(), review, r.reviewSpoiler, r.createdAt, thread?.first ?: 0)
+                        PersonSeason(
+                            n,
+                            r.score?.toDouble(),
+                            review,
+                            r.reviewSpoiler,
+                            r.createdAt,
+                            thread?.first ?: 0,
+                            r.id,
+                            r.editedAt,
+                            reactions[r.id].orEmpty(),
+                        )
                     }
                 ShowPerson(
                     user = refs[u] ?: return@mapNotNull null,
@@ -261,6 +292,9 @@ class ShowPages(
                     replies = threads[u to null]?.first ?: 0,
                     lastReplyAt = threads[u to null]?.second,
                     seasons = seasonReviews,
+                    ratingId = rating?.id,
+                    editedAt = rating?.editedAt,
+                    reactions = rating?.let { reactions[it.id] }.orEmpty(),
                 )
             }.sortedWith(
                 compareBy({

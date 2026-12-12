@@ -10,7 +10,9 @@ import nl.lijstr.groups.permission.VisibilityService
 import nl.lijstr.identity.UserDirectory
 import nl.lijstr.identity.UserGroupsLookup
 import nl.lijstr.identity.UserRef
+import nl.lijstr.opinions.CommentPosted
 import nl.lijstr.opinions.OpinionChanged
+import nl.lijstr.opinions.calculation.Reaction
 import nl.lijstr.opinions.requireTitle
 import nl.lijstr.opinions.series.ShowCatalogReads
 import nl.lijstr.platform.error.ApiException
@@ -40,6 +42,10 @@ data class Comment(
     val createdAt: OffsetDateTime,
     val editedAt: OffsetDateTime?,
     val deleted: Boolean,
+    /** Hidden by an admin: the body only goes to admins. */
+    val hidden: Boolean = false,
+    val reactions: List<Reaction> = emptyList(),
+    val mentions: List<UserRef> = emptyList(),
 )
 
 /** Whose thread: a person's entry on the title, or the title's discussion. */
@@ -78,14 +84,17 @@ class Comments(
     private val visibility: VisibilityService,
     private val users: UserDirectory,
     private val coMembers: UserGroupsLookup,
+    private val feedback: Feedback,
     private val events: ApplicationEventPublisher,
     private val clock: Clock,
 ) {
+    /** [admin]: hidden comments keep their body. */
     fun thread(
         viewer: Long?,
         group: ViewedGroup,
         titleId: Long,
         thread: Thread,
+        admin: Boolean = false,
     ): List<Comment> {
         val visible = visibility.historyOwners(viewer, kindOf(titleId), group.ref.id)
         if (thread is Thread.Person && thread.userId !in visible) throw ApiException(ErrorCode.NOT_FOUND)
@@ -97,7 +106,32 @@ class Comments(
                 .orderBy(COMMENT.CREATED_AT, COMMENT.ID)
                 .fetch()
         val refs = users.refs(records.map { it.authorId }.toSet()).associateBy { it.id }
-        return records.mapNotNull { record -> refs[record.authorId]?.let { record.toComment(it) } }
+        val ids = records.map { it.id }
+        val reactions = feedback.reactions(FeedbackTarget.COMMENT, ids, viewer)
+        val mentions = feedback.mentions(FeedbackTarget.COMMENT, ids)
+        return records.mapNotNull { record ->
+            refs[record.authorId]?.let {
+                record
+                    .toComment(
+                        it,
+                        admin,
+                    ).copy(reactions = reactions[record.id].orEmpty(), mentions = mentions[record.id].orEmpty())
+            }
+        }
+    }
+
+    /** Admin: hide a comment from everyone else (or show it again); the author keeps no say. */
+    fun hide(
+        adminId: Long,
+        id: Long,
+        hidden: Boolean,
+    ) {
+        val record =
+            db.selectFrom(COMMENT).where(COMMENT.ID.eq(id)).fetchOne() ?: throw ApiException(ErrorCode.NOT_FOUND)
+        record.hiddenAt = if (hidden) OffsetDateTime.now(clock) else null
+        record.hiddenBy = if (hidden) adminId else null
+        record.store()
+        events.publishEvent(OpinionChanged(record.authorId, record.titleId))
     }
 
     fun post(
@@ -139,6 +173,27 @@ class Comments(
                 createdAt = OffsetDateTime.now(clock)
                 store()
             }
+        val mentioned = feedback.mention(author, FeedbackTarget.COMMENT, record.id, record.bodyMd)
+        val parentAuthor =
+            comment.parentId?.let {
+                db
+                    .select(COMMENT.AUTHOR_ID)
+                    .from(COMMENT)
+                    .where(COMMENT.ID.eq(it))
+                    .fetchOne(COMMENT.AUTHOR_ID)
+            }
+        events.publishEvent(
+            CommentPosted(
+                record.id,
+                author,
+                titleId,
+                record.episodeId,
+                record.onUserId,
+                parentAuthor,
+                mentioned,
+                new = true,
+            ),
+        )
         events.publishEvent(OpinionChanged(author, titleId))
         return record.toComment(users.refs(listOf(author)).single())
     }
@@ -154,6 +209,21 @@ class Comments(
         record.spoiler = spoiler
         record.editedAt = OffsetDateTime.now(clock)
         record.store()
+        val mentioned = feedback.mention(author, FeedbackTarget.COMMENT, record.id, record.bodyMd)
+        if (mentioned.isNotEmpty()) {
+            events.publishEvent(
+                CommentPosted(
+                    record.id,
+                    author,
+                    record.titleId,
+                    record.episodeId,
+                    record.onUserId,
+                    null,
+                    mentioned,
+                    new = false,
+                ),
+            )
+        }
         events.publishEvent(OpinionChanged(author, record.titleId))
         return record.toComment(users.refs(listOf(author)).single())
     }
@@ -264,12 +334,16 @@ class Comments(
             ContentKind.MOVIES
         }
 
-    private fun CommentRecord.toComment(author: UserRef): Comment {
+    private fun CommentRecord.toComment(
+        author: UserRef,
+        admin: Boolean = false,
+    ): Comment {
         val gone = deletedAt != null
+        val hidden = hiddenAt != null
         return Comment(
             id,
             author,
-            if (gone) null else bodyMd,
+            if (gone || (hidden && !admin)) null else bodyMd,
             spoiler,
             visibility,
             parentId,
@@ -277,6 +351,7 @@ class Comments(
             createdAt,
             editedAt,
             gone,
+            hidden,
         )
     }
 }

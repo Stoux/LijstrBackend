@@ -8,6 +8,8 @@ import nl.lijstr.catalog.Catalog
 import nl.lijstr.identity.UserDirectory
 import nl.lijstr.identity.UserRef
 import nl.lijstr.opinions.OpinionChanged
+import nl.lijstr.opinions.RatingSaved
+import nl.lijstr.opinions.WishAdded
 import nl.lijstr.opinions.calculation.Answer
 import nl.lijstr.opinions.calculation.Scores
 import nl.lijstr.opinions.requireTitle
@@ -159,7 +161,10 @@ class MyTitles(
                 if (answer.code != state.answer) state.answeredAt = now
                 state.answer = answer.code
             }
-            change.w?.let { state.wantToSee = it }
+            change.w?.let {
+                if (it && state.wantToSee != true) events.publishEvent(WishAdded(userId, titleId))
+                state.wantToSee = it
+            }
             change.noScoreOk?.let { state.noScoreOk = it }
             state.store()
         }
@@ -195,10 +200,25 @@ class MyTitles(
         now: OffsetDateTime,
     ) {
         val empty = rating == null || (rating.score == null && rating.review.isNullOrBlank())
-        when {
-            mode == LogMode.NEW -> rating?.let { store.newVersion(userId, titleId, it, now) }
-            empty -> store.deleteLatest(userId, titleId)
-            else -> store.editLatest(userId, titleId, requireNotNull(rating), now)
+        val saved =
+            when {
+                mode == LogMode.NEW -> rating?.let { store.newVersion(userId, titleId, it, now) }
+                empty -> null.also { store.deleteLatest(userId, titleId) }
+                else -> store.editLatest(userId, titleId, requireNotNull(rating), now)
+            }
+        saved?.let {
+            val record = it.record
+            events.publishEvent(
+                RatingSaved(
+                    userId,
+                    titleId,
+                    null,
+                    record.id,
+                    record.score?.toDouble(),
+                    !record.review.isNullOrBlank(),
+                    it.fresh,
+                ),
+            )
         }
     }
 
