@@ -90,6 +90,7 @@ data class TmdbShow(
     val genres: List<TmdbGenre> = emptyList(),
     val createdBy: List<TmdbCastMember> = emptyList(),
     val seasons: List<TmdbSeasonSummary> = emptyList(),
+    val networks: List<TmdbNetwork> = emptyList(),
     val nextEpisodeToAir: TmdbEpisode? = null,
     val lastEpisodeToAir: TmdbEpisode? = null,
     val credits: TmdbCredits? = null,
@@ -99,6 +100,12 @@ data class TmdbShow(
     val externalIds: TmdbExternalIds? = null,
     val contentRatings: TmdbContentRatings? = null,
     val translations: TmdbTranslations? = null,
+)
+
+data class TmdbNetwork(
+    val id: Int,
+    val name: String,
+    val logoPath: String? = null,
 )
 
 data class TmdbSeasonSummary(
@@ -233,4 +240,41 @@ data class TmdbTranslationData(
     val name: String? = null,
     val overview: String? = null,
     val tagline: String? = null,
+)
+
+data class TmdbEpisodeGroupList(
+    val results: List<TmdbEpisodeGroupSummary> = emptyList(),
+)
+
+/** `type`: 1 original air date, 2 absolute, 3 DVD, 4 digital, 5 story arc, 6 production, 7 TV. */
+data class TmdbEpisodeGroupSummary(
+    val id: String,
+    val name: String,
+    val type: Int,
+    val groupCount: Int = 0,
+    val episodeCount: Int = 0,
+    val description: String? = null,
+)
+
+data class TmdbEpisodeGroup(
+    val id: String,
+    val name: String,
+    val type: Int,
+    val groups: List<TmdbEpisodeGroupPart> = emptyList(),
+)
+
+/** A "season" of the group, [order] its position. */
+data class TmdbEpisodeGroupPart(
+    val id: String,
+    val name: String,
+    val order: Int,
+    val episodes: List<TmdbEpisodeGroupEpisode> = emptyList(),
+)
+
+/** An episode by its aired season and number; [order] is its place in the part, from 0. */
+data class TmdbEpisodeGroupEpisode(
+    val id: Long,
+    val seasonNumber: Int,
+    val episodeNumber: Int,
+    val order: Int,
 )

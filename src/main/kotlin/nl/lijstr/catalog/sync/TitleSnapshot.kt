@@ -28,6 +28,8 @@ data class TitleSnapshot(
     val providers: List<ProviderSnapshot>,
     val seasons: List<SeasonSnapshot>,
     val refreshTier: RefreshTier,
+    /** Shows only, in TMDB's order. */
+    val networks: List<NetworkSnapshot> = emptyList(),
 ) {
     val year: Int? get() = releaseDate?.year
 }
@@ -74,6 +76,12 @@ data class ProviderSnapshot(
     val name: String,
     val logoPath: String?,
     val offer: String,
+)
+
+data class NetworkSnapshot(
+    val id: Int,
+    val name: String,
+    val logoPath: String?,
 )
 
 data class SeasonSnapshot(

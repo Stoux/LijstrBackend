@@ -13,22 +13,49 @@ import nl.lijstr.catalog.TitleDetailMeta
 import nl.lijstr.catalog.TitleKind
 import nl.lijstr.catalog.TmdbCard
 import org.springframework.stereotype.Service
+import java.time.Clock
+import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.time.ZoneId
 
 @Service
 class CatalogService(
     private val meta: TitleMetaQueries,
     private val discovery: Discovery,
     private val sync: CatalogSync,
+    private val shows: ShowQueries,
+    private val clock: Clock,
 ) : Catalog {
     override fun listMeta(
         ids: Collection<Long>,
         lang: Lang,
-    ): ListMeta = meta.listMeta(ids, lang)
+    ): ListMeta {
+        val base = meta.listMeta(ids, lang)
+        val showMeta = showMeta(base.titles.values)
+        if (showMeta.isEmpty()) return base
+        return base.copy(
+            titles = base.titles.mapValues { (id, film) -> showMeta[id]?.let { film.copy(show = it) } ?: film },
+            networks = shows.networks(showMeta.values.flatMap { it.networks }.toSet()),
+        )
+    }
 
     override fun detail(
         id: Long,
         lang: Lang,
-    ): TitleDetailMeta? = meta.detail(id, lang)
+    ): TitleDetailMeta? = meta.detail(id, lang)?.let(::withShow)
+
+    private fun withShow(base: TitleDetailMeta): TitleDetailMeta {
+        val show = showMeta(listOf(base.card))[base.card.id] ?: return base
+        val names = shows.networks(show.networks)
+        return base.copy(card = base.card.copy(show = show), networks = show.networks.mapNotNull(names::get))
+    }
+
+    private fun showMeta(titles: Collection<FilmMeta>) =
+        shows.showMeta(
+            titles.filter { it.kind == TitleKind.SHOW }.map { it.id },
+            LocalDate.now(clock.withZone(AMSTERDAM)),
+            OffsetDateTime.now(clock),
+        )
 
     override fun search(
         query: String,
@@ -89,4 +116,8 @@ class CatalogService(
     override fun timeline(titleId: Long): List<ExternalTimelineRow> = meta.timeline(titleId)
 
     override fun episodeRefs(ids: Collection<Long>): Map<Long, EpisodeRef> = meta.episodeRefs(ids)
+
+    private companion object {
+        val AMSTERDAM: ZoneId = ZoneId.of("Europe/Amsterdam")
+    }
 }

@@ -19,6 +19,8 @@ class TmdbClient(
 ) {
     private val searchCache: Cache<String, TmdbPage<TmdbListItem>> = liveCache()
     private val personCache: Cache<String, TmdbPerson> = liveCache()
+    private val groupListCache: Cache<Long, List<TmdbEpisodeGroupSummary>> = liveCache()
+    private val groupCache: Cache<String, TmdbEpisodeGroup> = liveCache()
 
     val enabled: Boolean get() = apiKey.isNotBlank()
 
@@ -113,6 +115,20 @@ class TmdbClient(
                     .build(personId)
             }?.also { personCache.put("$language|$personId", it) }
 
+    /** A show's alternative episode orders (DVD, absolute, story arcs...), cached. */
+    fun episodeGroups(showId: Long): List<TmdbEpisodeGroupSummary> =
+        groupListCache.getIfPresent(showId)
+            ?: call<TmdbEpisodeGroupList> { it.path("/tv/{id}/episode_groups").build(showId) }
+                ?.results
+                .orEmpty()
+                .also { groupListCache.put(showId, it) }
+
+    /** One episode group with its parts and episodes, cached; null for an unknown id. */
+    fun episodeGroup(groupId: String): TmdbEpisodeGroup? =
+        groupCache.getIfPresent(groupId)
+            ?: call<TmdbEpisodeGroup> { it.path("/tv/episode_group/{id}").build(groupId) }
+                ?.also { groupCache.put(groupId, it) }
+
     /** A TMDB list such as `trending/movie/week` or `movie/upcoming`, NL region, cached. */
     fun shelf(
         path: String,
@@ -162,7 +178,7 @@ class TmdbClient(
         private const val CACHE_SIZE = 2_000L
         private val CACHE_TTL = Duration.ofHours(6)
 
-        private fun <V : Any> liveCache(): Cache<String, V> =
+        private fun <K : Any, V : Any> liveCache(): Cache<K, V> =
             Caffeine
                 .newBuilder()
                 .maximumSize(CACHE_SIZE)

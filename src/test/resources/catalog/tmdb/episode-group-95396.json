@@ -1,0 +1,38 @@
+{
+  "id": "grp-story",
+  "name": "Story order",
+  "type": 5,
+  "description": "Synthetic test group in TMDB's shape",
+  "episode_count": 11,
+  "group_count": 2,
+  "network": null,
+  "groups": [
+    {
+      "id": "part-1",
+      "name": "Innie",
+      "order": 0,
+      "locked": true,
+      "episodes": [
+        { "id": 9501, "season_number": 1, "episode_number": 1, "order": 0, "name": "x", "show_id": 95396 },
+        { "id": 9502, "season_number": 1, "episode_number": 2, "order": 1, "name": "x", "show_id": 95396 },
+        { "id": 9503, "season_number": 1, "episode_number": 3, "order": 2, "name": "x", "show_id": 95396 },
+        { "id": 9505, "season_number": 1, "episode_number": 5, "order": 4, "name": "x", "show_id": 95396 },
+        { "id": 9504, "season_number": 1, "episode_number": 4, "order": 3, "name": "x", "show_id": 95396 }
+      ]
+    },
+    {
+      "id": "part-2",
+      "name": "Outie",
+      "order": 1,
+      "locked": true,
+      "episodes": [
+        { "id": 9506, "season_number": 1, "episode_number": 6, "order": 0, "name": "x", "show_id": 95396 },
+        { "id": 9507, "season_number": 1, "episode_number": 7, "order": 1, "name": "x", "show_id": 95396 },
+        { "id": 9508, "season_number": 1, "episode_number": 8, "order": 2, "name": "x", "show_id": 95396 },
+        { "id": 9509, "season_number": 1, "episode_number": 9, "order": 3, "name": "x", "show_id": 95396 },
+        { "id": 9601, "season_number": 2, "episode_number": 1, "order": 4, "name": "x", "show_id": 95396 },
+        { "id": 9901, "season_number": 9, "episode_number": 1, "order": 5, "name": "x", "show_id": 95396 }
+      ]
+    }
+  ]
+}
