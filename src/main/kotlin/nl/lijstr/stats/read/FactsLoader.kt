@@ -1,9 +1,9 @@
 package nl.lijstr.stats.read
 
+import io.swagger.v3.oas.annotations.media.Schema
 import nl.lijstr.catalog.Catalog
 import nl.lijstr.catalog.Lang
 import nl.lijstr.catalog.ShowCatalog
-import nl.lijstr.catalog.TitleKind
 import nl.lijstr.stats.calculation.ScoreFact
 import nl.lijstr.stats.calculation.ShowInput
 import nl.lijstr.stats.calculation.ShowOutcome
@@ -25,7 +25,7 @@ data class UserData(
 /** A title as stats cards show it. */
 data class TitleCard(
     val id: Long,
-    val kind: TitleKind,
+    @field:Schema(allowableValues = ["movie", "show"]) val kind: String,
     val title: String,
     val subtitle: String?,
     val poster: String?,
@@ -100,7 +100,10 @@ class FactsLoader(
         val meta = catalog.listMeta(ids.toSet(), Lang.NL)
         return TitleInfo(
             facts = meta.titles.mapValues { (_, f) -> TitleFacts(f.genres, f.imdb?.toDouble(), f.year) },
-            cards = meta.titles.mapValues { (id, f) -> TitleCard(id, f.kind, f.title, f.subtitle, f.poster, f.year) },
+            cards =
+                meta.titles.mapValues { (id, f) ->
+                    TitleCard(id, f.kind.db, f.title, f.subtitle, f.poster, f.year)
+                },
             genreNames = meta.genres,
         )
     }
