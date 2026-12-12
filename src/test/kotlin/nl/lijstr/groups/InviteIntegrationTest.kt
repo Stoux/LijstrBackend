@@ -110,6 +110,27 @@ class InviteIntegrationTest : IntegrationTest() {
     }
 
     @Test
+    fun `only an existing-account invite for them brings a deactivated account back`() {
+        val admin = loggedIn(fixtures.admin())
+        val returning = fixtures.user(deactivated = true)
+        val plain = createInvite(admin, emptyMap())
+        val someoneElse = createInvite(admin, mapOf("forExistingUser" to true, "email" to "iemand-anders@lijstr.test"))
+        val theirs = createInvite(admin, mapOf("forExistingUser" to true, "email" to returning.email.uppercase()))
+        val credentials = mapOf("login" to returning.username, "password" to returning.password)
+
+        val viaPlain = client().post("/api/v1/invites/${tokenOf(plain)}/accept-existing", credentials)
+        val viaOther = client().post("/api/v1/invites/${tokenOf(someoneElse)}/accept-existing", credentials)
+
+        assertEquals("not_for_account", viaPlain.body["reason"].asString())
+        assertEquals("not_for_account", viaOther.body["reason"].asString())
+        assertEquals("account_deactivated", client().login(returning.username, returning.password).errorCode())
+        assertEquals(200, client().post("/api/v1/invites/${tokenOf(theirs)}/accept-existing", credentials).status)
+        val active = fixtures.user()
+        val forActive = mapOf("login" to active.username, "password" to active.password)
+        assertEquals(200, client().post("/api/v1/invites/${tokenOf(plain)}/accept-existing", forActive).status)
+    }
+
+    @Test
     fun `accepting while logged out needs a login for existing accounts`() {
         val invite = createInvite(loggedIn(fixtures.admin()), emptyMap())
 
