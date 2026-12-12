@@ -14,7 +14,7 @@ import org.springframework.web.bind.annotation.RestController
 
 @RestController
 @Tag(name = "titles")
-class FeedbackController(
+class ReactionController(
     private val feedback: Feedback,
     private val comments: Comments,
     private val currentUsers: CurrentUsers,
