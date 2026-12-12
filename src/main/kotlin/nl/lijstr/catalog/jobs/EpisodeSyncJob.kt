@@ -2,6 +2,8 @@ package nl.lijstr.catalog.jobs
 
 import nl.lijstr.catalog.CatalogSync
 import nl.lijstr.catalog.TitleKind
+import nl.lijstr.catalog.order.EpisodeOrders
+import nl.lijstr.catalog.read.ShowQueries
 import nl.lijstr.catalog.sync.RefreshTier
 import nl.lijstr.platform.jooq.Tables.SEASON
 import nl.lijstr.platform.jooq.Tables.TITLE
@@ -20,6 +22,7 @@ import java.time.OffsetDateTime
 class EpisodeSyncJob(
     private val dsl: DSLContext,
     private val sync: CatalogSync,
+    private val orders: EpisodeOrders,
 ) {
     internal var clock: Clock = Clock.systemUTC()
 
@@ -32,7 +35,7 @@ class EpisodeSyncJob(
             }
         val shows =
             dsl
-                .select(TITLE.ID, TITLE.TMDB_ID)
+                .select(TITLE.ID, TITLE.TMDB_ID, TITLE.EPISODE_ORDER)
                 .from(TITLE)
                 .where(TITLE.KIND.eq(TitleKind.SHOW.db), due)
                 .orderBy(TITLE.EPISODES_SYNCED_AT.asc().nullsFirst(), TITLE.REFRESH_TIER.asc().nullsLast())
@@ -48,6 +51,8 @@ class EpisodeSyncJob(
                     .fetch(SEASON.NUMBER)
                     .mapNotNull { it?.toInt() }
             sync.syncEpisodes(show.value1()!!, show.value2()!!.toLong(), numbers)
+            // New episodes get their place in a picked group order.
+            if (show.value3() != ShowQueries.AIRED) orders.refresh(show.value1()!!)
         }
         sync.announce(shows.mapNotNull { it.value1() }.toSet())
         return mapOf("shows" to shows.size)

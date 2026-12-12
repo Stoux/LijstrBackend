@@ -109,6 +109,8 @@ data class FilmMeta(
     val providers: List<Int>,
     /** Our person ids: directors, then the top 8 cast. */
     val people: List<Long>,
+    /** Shows only. */
+    val show: ShowMeta? = null,
 )
 
 data class ListMeta(
@@ -116,6 +118,8 @@ data class ListMeta(
     val people: Map<Long, String>,
     val genres: Map<Int, String>,
     val providers: Map<Int, ProviderRef>,
+    /** Networks the shows in [titles] point to. */
+    val networks: Map<Int, NetworkRef> = emptyMap(),
 )
 
 data class ProviderRef(
@@ -186,6 +190,8 @@ data class TitleDetailMeta(
     /** Directors, writers and (shows) creators. */
     val crew: List<CrewMember>,
     val videos: List<VideoRef>,
+    /** Shows only, in the order of [ShowMeta.networks]. */
+    val networks: List<NetworkRef> = emptyList(),
 )
 
 /** A TMDB search or shelf hit. */

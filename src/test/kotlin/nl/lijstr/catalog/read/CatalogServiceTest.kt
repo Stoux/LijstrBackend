@@ -30,6 +30,7 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.annotation.Import
 import java.math.BigDecimal
+import java.time.Clock
 import java.time.OffsetDateTime
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -47,7 +48,8 @@ class CatalogServiceTest(
     private val mapper = ExternalApiConfiguration.snakeCaseMapper()
     private val tmdb = mockk<TmdbClient>()
     private val sync = CatalogSync(tmdb, store, genres) { }
-    private val catalog = CatalogService(TitleMetaQueries(dsl), Discovery(dsl, tmdb), sync)
+    private val catalog =
+        CatalogService(TitleMetaQueries(dsl), Discovery(dsl, tmdb), sync, ShowQueries(dsl), Clock.systemUTC())
     private val haine: Long
     private val parasite: Long
     private val severance: Long
@@ -203,7 +205,8 @@ class CatalogServiceTest(
         val off = mockk<TmdbClient>()
         every { off.enabled } returns false
         val offSync = CatalogSync(off, TitleStore(dsl), GenreStore(dsl)) { }
-        val offline = CatalogService(TitleMetaQueries(dsl), Discovery(dsl, off), offSync)
+        val offline =
+            CatalogService(TitleMetaQueries(dsl), Discovery(dsl, off), offSync, ShowQueries(dsl), Clock.systemUTC())
         assertEquals(emptyList(), offline.searchTmdb("haine", Lang.NL, null))
         assertEquals(emptyList(), offline.shelf(Shelf.TRENDING, TitleKind.MOVIE, Lang.NL))
         assertNull(offline.person(1, Lang.NL))

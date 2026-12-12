@@ -4,11 +4,13 @@ import nl.lijstr.catalog.Lang
 import nl.lijstr.catalog.TitleKind
 import nl.lijstr.platform.jooq.Tables.CREDIT
 import nl.lijstr.platform.jooq.Tables.EPISODE
+import nl.lijstr.platform.jooq.Tables.NETWORK
 import nl.lijstr.platform.jooq.Tables.PERSON
 import nl.lijstr.platform.jooq.Tables.PROVIDER
 import nl.lijstr.platform.jooq.Tables.SEASON
 import nl.lijstr.platform.jooq.Tables.TITLE
 import nl.lijstr.platform.jooq.Tables.TITLE_GENRE
+import nl.lijstr.platform.jooq.Tables.TITLE_NETWORK
 import nl.lijstr.platform.jooq.Tables.TITLE_PROVIDER
 import nl.lijstr.platform.jooq.Tables.TITLE_TEXT
 import nl.lijstr.platform.jooq.Tables.VIDEO
@@ -36,6 +38,7 @@ class TitleStore(
             writeCredits(db, id, snapshot.credits)
             writeVideos(db, id, snapshot.videos)
             writeProviders(db, id, snapshot.providers)
+            writeNetworks(db, id, snapshot.networks)
             writeSeasons(db, id, snapshot.seasons)
             id
         }
@@ -279,6 +282,33 @@ class TitleStore(
                 ),
             ) { q, p ->
                 q.values(id, p.id, p.offer)
+            }.execute()
+    }
+
+    private fun writeNetworks(
+        db: DSLContext,
+        id: Long,
+        networks: List<NetworkSnapshot>,
+    ) {
+        db.deleteFrom(TITLE_NETWORK).where(TITLE_NETWORK.TITLE_ID.eq(id)).execute()
+        val unique = networks.distinctBy { it.id }
+        if (unique.isEmpty()) return
+        // Sorted ids: concurrent syncs take the row locks in the same order.
+        unique
+            .sortedBy { it.id }
+            .fold(db.insertInto(NETWORK, NETWORK.ID, NETWORK.NAME, NETWORK.LOGO_PATH)) { q, n ->
+                q.values(n.id, n.name, n.logoPath)
+            }.onConflict(NETWORK.ID)
+            .doUpdate()
+            .set(NETWORK.NAME, DSL.excluded(NETWORK.NAME))
+            .set(NETWORK.LOGO_PATH, DSL.excluded(NETWORK.LOGO_PATH))
+            .execute()
+        unique
+            .withIndex()
+            .fold(
+                db.insertInto(TITLE_NETWORK, TITLE_NETWORK.TITLE_ID, TITLE_NETWORK.NETWORK_ID, TITLE_NETWORK.ORD),
+            ) { q, (i, n) ->
+                q.values(id, n.id, i.toShort())
             }.execute()
     }
 

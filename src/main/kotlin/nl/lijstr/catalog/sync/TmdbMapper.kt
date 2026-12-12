@@ -95,6 +95,7 @@ object TmdbMapper {
                     )
                 },
             refreshTier = RefreshTier.show(s.nextEpisodeToAir != null, date(s.lastAirDate), today),
+            networks = s.networks.map { NetworkSnapshot(it.id, it.name, it.logoPath) },
         )
     }
 

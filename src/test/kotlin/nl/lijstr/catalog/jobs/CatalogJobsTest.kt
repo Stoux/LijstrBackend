@@ -23,6 +23,7 @@ import nl.lijstr.catalog.external.tmdb.TmdbShow
 import nl.lijstr.catalog.external.tvmaze.TvmazeClient
 import nl.lijstr.catalog.external.tvmaze.TvmazeEpisode
 import nl.lijstr.catalog.external.tvmaze.TvmazeShow
+import nl.lijstr.catalog.order.EpisodeOrders
 import nl.lijstr.catalog.sync.GenreStore
 import nl.lijstr.catalog.sync.TitleStore
 import nl.lijstr.platform.jobs.JobRuns
@@ -111,7 +112,7 @@ class CatalogJobsTest(
     @Test
     @Order(2)
     fun `episode sync fills shows without episodes`() {
-        val job = EpisodeSyncJob(dsl, sync)
+        val job = EpisodeSyncJob(dsl, sync, EpisodeOrders(dsl, tmdb, sync))
         assertEquals(1, job.run()["shows"])
         assertEquals(19, dsl.fetchCount(EPISODE))
         assertEquals(0, job.run()["shows"])
