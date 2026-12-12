@@ -102,6 +102,8 @@ tasks.withType<Test>().configureEach {
     systemProperty("lijstr.openapi.output", openApiOutput.get().asFile.absolutePath)
     // Tests call jobs directly, never on a schedule.
     systemProperty("lijstr.jobs.enabled", "false")
+    // A dead SMTP port: tests capture mail in memory, so a running Mailpit can't hide a real send.
+    systemProperty("spring.mail.port", "1")
 }
 
 val openApiTest = "nl.lijstr.platform.web.OpenApiSpecTest"
