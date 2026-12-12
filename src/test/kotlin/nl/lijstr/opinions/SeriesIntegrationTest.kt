@@ -177,17 +177,21 @@ class SeriesIntegrationTest : IntegrationTest() {
     }
 
     @Test
-    fun `the series list shows group-listed shows with everyone's progress and season bars`() {
+    fun `the series list shows listed and tracked shows with everyone's progress and season bars`() {
         val me = viewer()
         val kim = viewer()
         val filmsOnly = fixtures.user()
         val (groupId, slug) = fixtures.group(members = arrayOf(me, kim, filmsOnly))
         val show = fixtures.show("Testserie", listOf(2, 2), 0, 0, "returning", groupId)
         fixtures.show(title = "Niet op de lijst")
+        val kimsOwn = fixtures.show(title = "Kijkt Kim")
+        val filmsOnlyShow = fixtures.show(title = "Zonder series-recht")
         val kimApi = loggedIn(kim)
         kimApi.post("/api/v1/episodes/${show.ep(1, 1)}/checkin")
         kimApi.put("/api/v1/episodes/${show.ep(1, 1)}/opinion", mapOf("s" to 9.0))
+        kimApi.post("/api/v1/episodes/${kimsOwn.ep(1, 1)}/checkin")
         loggedIn(filmsOnly).post("/api/v1/episodes/${show.ep(1, 1)}/checkin")
+        loggedIn(filmsOnly).post("/api/v1/episodes/${filmsOnlyShow.ep(1, 1)}/checkin")
         val api = loggedIn(me)
 
         val list = api.get("/api/v1/groups/$slug/shows")
@@ -197,8 +201,11 @@ class SeriesIntegrationTest : IntegrationTest() {
         val overlay = api.get("/api/v1/groups/$slug/shows/me")
 
         assertEquals(200, list.status, "$list")
-        val row = list.body["rows"].single()
-        assertEquals(show.id, row["id"].asLong())
+        val rows = list.body["rows"].values().associateBy { it["id"].asLong() }
+        assertEquals(setOf(show.id, kimsOwn.id), rows.keys)
+        assertEquals(false, rows.getValue(kimsOwn.id)["listed"].asBoolean())
+        val row = rows.getValue(show.id)
+        assertEquals(true, row["listed"].asBoolean())
         assertEquals("returning", row["status"].asString())
         assertEquals(2, row["seasons"].asInt())
         val kimOp = row["ops"].single()
@@ -208,7 +215,7 @@ class SeriesIntegrationTest : IntegrationTest() {
         assertEquals(listOf(50, 0), kimOp["bars"].values().map { it["p"].asInt() })
         assertEquals(2, kimOp["bars"][0]["k"].asInt())
         assertEquals(304, same)
-        assertEquals("S1E1", overlay.body["mine"][0]["t"].asString())
+        assertEquals("S1E1", overlay.body["mine"]["${show.id}"]["t"].asString())
         assertEquals(1, overlay.body["upNext"].asInt())
         assertEquals(3, overlay.body["behind"].asInt())
         assertEquals(404, loggedIn(viewer()).get("/api/v1/groups/$slug/shows").status)

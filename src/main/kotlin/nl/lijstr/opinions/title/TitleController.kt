@@ -33,6 +33,9 @@ data class CommentRequest(
     @field:Pattern(regexp = "public|members")
     val visibility: String = "public",
     @field:Schema(description = "Whose entry this replies to; absent = the discussion") val onUser: Long? = null,
+    @field:Schema(
+        description = "With onUser: replies on their review of this season of the show",
+    ) val season: Int? = null,
     @field:Schema(description = "An episode of this show; absent = the discussion") val episodeId: Long? = null,
     @field:Schema(
         description = "Discussion and episodes: the top-level comment this answers",
@@ -88,11 +91,12 @@ class TitleController(
         @PathVariable id: Long,
         @RequestParam group: String,
         @Parameter(description = "User id whose entry the thread hangs on") @RequestParam(required = false) on: Long?,
+        @Parameter(description = "With on: their season review's thread") @RequestParam(required = false) season: Int?,
         @Parameter(description = "Episode id") @RequestParam(required = false) episode: Long?,
     ): List<Comment> {
         val viewer = currentUsers.current()?.id
         val viewed = visibility.visibleGroup(viewer, group) ?: throw ApiException(ErrorCode.NOT_FOUND)
-        return comments.thread(viewer, viewed, id, threadOf(on, episode))
+        return comments.thread(viewer, viewed, id, threadOf(on, season, episode))
     }
 
     @PostMapping("/titles/{id}/comments")
@@ -101,7 +105,7 @@ class TitleController(
         @PathVariable id: Long,
         @Valid @RequestBody body: CommentRequest,
     ): ResponseEntity<Comment> {
-        val thread = threadOf(body.onUser, body.episodeId)
+        val thread = threadOf(body.onUser, body.season, body.episodeId)
         val comment =
             comments.post(
                 currentUsers.require().id,
@@ -129,10 +133,11 @@ class TitleController(
 
     private fun threadOf(
         onUser: Long?,
+        season: Int?,
         episode: Long?,
     ): Thread =
         when {
-            onUser != null -> Thread.Person(onUser)
+            onUser != null -> Thread.Person(onUser, season)
             episode != null -> Thread.Episode(episode)
             else -> Thread.Discussion
         }

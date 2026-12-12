@@ -1,8 +1,11 @@
 package nl.lijstr.opinions.series
 
+import nl.lijstr.catalog.Catalog
+import nl.lijstr.catalog.EpisodeMeta
+import nl.lijstr.catalog.Lang
+import nl.lijstr.catalog.ShowCatalog
 import nl.lijstr.platform.jooq.Tables.EPISODE
 import nl.lijstr.platform.jooq.Tables.SEASON
-import nl.lijstr.platform.jooq.Tables.TITLE
 import nl.lijstr.watching.calculation.EpisodeRef
 import org.jooq.DSLContext
 import org.jooq.impl.DSL
@@ -20,7 +23,8 @@ data class ShowInfo(
 )
 
 data class SeasonRow(
-    val id: Long,
+    /** The stored season with this number (season ratings and states hang on it); null when a group order has more. */
+    val id: Long?,
     val number: Int,
     val name: String?,
     val airDate: LocalDate?,
@@ -31,7 +35,6 @@ data class SeasonRow(
 data class EpisodeRow(
     val id: Long,
     val titleId: Long,
-    val seasonId: Long,
     val season: Int,
     val number: Int,
     val name: String?,
@@ -47,53 +50,43 @@ data class EpisodeRow(
 }
 
 /**
- * Read-only season and episode lookups, aired order only. Stand-in until the catalog offers
- * episodes in effective order (asked of Data); every catalog read for series lives here.
+ * Seasons and episodes for series in each show's effective order, from the catalog's
+ * [ShowCatalog]. The two id lookups its API doesn't offer yet (an episode's show, season ids by
+ * number) are read here directly.
  */
 @Component
 class ShowCatalogReads(
     private val db: DSLContext,
+    private val catalog: Catalog,
+    private val shows: ShowCatalog,
 ) {
+    /** Shows only: other ids are left out. */
     fun info(titleIds: Collection<Long>): Map<Long, ShowInfo> =
         if (titleIds.isEmpty()) {
             emptyMap()
         } else {
-            db
-                .select(TITLE.ID, TITLE.STATUS, TITLE.ANTHOLOGY, TITLE.EPISODE_ORDER)
-                .from(TITLE)
-                .where(TITLE.ID.eq(DSL.any(*titleIds.toTypedArray())))
-                .fetchMap(
-                    { it.value1() },
-                    {
-                        ShowInfo(
-                            it.value2(),
-                            it.value2() != "ended" && it.value2() != "canceled",
-                            it.value3(),
-                            it.value4(),
-                        )
-                    },
-                )
+            catalog
+                .listMeta(titleIds, Lang.EN)
+                .titles
+                .mapNotNull { (id, meta) ->
+                    meta.show?.let {
+                        id to
+                            ShowInfo(it.status, it.status != "ended" && it.status != "canceled", it.anthology, it.order)
+                    }
+                }.toMap()
         }
 
-    /** Every show's episodes in order, without text: what progress needs. */
+    /** Every show's episodes in effective order, without text: what progress needs. */
     fun skeletons(titleIds: Collection<Long>): Map<Long, List<EpisodeRef>> =
         if (titleIds.isEmpty()) {
             emptyMap()
         } else {
-            db
-                .select(EPISODE.TITLE_ID, EPISODE.ID, SEASON.NUMBER, EPISODE.NUMBER, EPISODE.AIR_DATE)
-                .from(EPISODE)
-                .join(SEASON)
-                .on(SEASON.ID.eq(EPISODE.SEASON_ID))
-                .where(EPISODE.TITLE_ID.eq(DSL.any(*titleIds.toTypedArray())))
-                .orderBy(EPISODE.TITLE_ID, SEASON.NUMBER, EPISODE.NUMBER)
-                .fetchGroups(
-                    { it.value1() },
-                    { EpisodeRef(it.value2(), it.value3().toInt(), it.value4().toInt(), it.value5()) },
-                )
+            shows.episodeSkeletons(titleIds).mapValues { (_, eps) ->
+                eps.map { EpisodeRef(it.id, it.s, it.e, it.airDate) }
+            }
         }
 
-    /** Season id to (title, season number). */
+    /** Season id to (title, season number); effective season n is the stored season numbered n. */
     fun seasonNumbers(titleIds: Collection<Long>): Map<Long, Pair<Long, Int>> =
         if (titleIds.isEmpty()) {
             emptyMap()
@@ -105,52 +98,50 @@ class ShowCatalogReads(
                 .fetchMap({ it.value1() }, { it.value2() to it.value3().toInt() })
         }
 
-    fun seasons(titleId: Long): List<SeasonRow> =
-        db
-            .selectFrom(SEASON)
-            .where(SEASON.TITLE_ID.eq(titleId))
-            .orderBy(SEASON.NUMBER)
-            .fetch { SeasonRow(it.id, it.number.toInt(), it.name, it.airDate, it.episodeCount?.toInt(), it.posterPath) }
-
-    fun episodes(titleId: Long): List<EpisodeRow> = select(EPISODE.TITLE_ID.eq(titleId))
-
-    fun episode(id: Long): EpisodeRow? = select(EPISODE.ID.eq(id)).firstOrNull()
-
-    fun episodesIn(
-        from: LocalDate,
-        to: LocalDate,
-        titleIds: Collection<Long>,
-    ): List<EpisodeRow> =
-        if (titleIds.isEmpty()) {
-            emptyList()
-        } else {
-            select(EPISODE.TITLE_ID.eq(DSL.any(*titleIds.toTypedArray())).and(EPISODE.AIR_DATE.between(from, to)))
+    fun seasons(
+        titleId: Long,
+        lang: Lang = Lang.NL,
+    ): List<SeasonRow> {
+        val ids = seasonNumbers(listOf(titleId)).entries.associate { (id, key) -> key.second to id }
+        return shows.episodes(titleId, lang)?.seasons.orEmpty().map {
+            SeasonRow(ids[it.number], it.number, it.name, it.airDate, it.episodes, it.poster)
         }
+    }
 
-    private fun select(condition: org.jooq.Condition): List<EpisodeRow> =
-        db
-            .select(EPISODE.asterisk(), SEASON.NUMBER)
-            .from(EPISODE)
-            .join(SEASON)
-            .on(SEASON.ID.eq(EPISODE.SEASON_ID))
-            .where(condition)
-            .orderBy(EPISODE.TITLE_ID, SEASON.NUMBER, EPISODE.NUMBER)
-            .fetch {
-                val e = it.into(EPISODE)
-                EpisodeRow(
-                    e.id,
-                    e.titleId,
-                    e.seasonId,
-                    it.get(SEASON.NUMBER).toInt(),
-                    e.number.toInt(),
-                    e.name,
-                    e.overview,
-                    e.airDate,
-                    e.airInstant,
-                    e.runtimeMin,
-                    e.stillPath,
-                    e.imdbRating?.toDouble(),
-                    e.imdbVotes,
-                )
-            }
+    fun episodes(
+        titleId: Long,
+        lang: Lang = Lang.NL,
+    ): List<EpisodeRow> =
+        shows
+            .episodes(titleId, lang)
+            ?.episodes
+            .orEmpty()
+            .map { it.row(titleId) }
+
+    /** Null for unknown ids and for episodes the show's episode group leaves out. */
+    fun episode(id: Long): EpisodeRow? {
+        val titleId =
+            db
+                .select(EPISODE.TITLE_ID)
+                .from(EPISODE)
+                .where(EPISODE.ID.eq(id))
+                .fetchOne(EPISODE.TITLE_ID) ?: return null
+        return episodes(titleId).firstOrNull { it.id == id }
+    }
+
+    private fun EpisodeMeta.row(titleId: Long) =
+        EpisodeRow(
+            id,
+            titleId,
+            season,
+            number,
+            name,
+            overview,
+            airDate,
+            airAt,
+            runtime,
+            still,
+            imdb?.toDouble(),
+            imdbVotes,
+        )
 }

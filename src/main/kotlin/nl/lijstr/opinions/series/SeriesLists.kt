@@ -5,6 +5,7 @@ import com.github.benmanes.caffeine.cache.Cache
 import com.github.benmanes.caffeine.cache.Caffeine
 import nl.lijstr.catalog.Catalog
 import nl.lijstr.catalog.Lang
+import nl.lijstr.catalog.NetworkRef
 import nl.lijstr.catalog.TitleKind
 import nl.lijstr.groups.GroupLists
 import nl.lijstr.groups.permission.ContentKind
@@ -22,6 +23,7 @@ import nl.lijstr.watching.calculation.ShowStatus
 import nl.lijstr.watching.calculation.Tier
 import org.springframework.stereotype.Service
 import java.time.LocalDate
+import java.time.OffsetDateTime
 import java.time.ZoneId
 
 /** One main season in a season bar: seen %, score and how it came about, vague state. */
@@ -60,7 +62,9 @@ data class SeriesOp(
 data class NextAir(
     val s: Int,
     val e: Int,
-    val at: LocalDate,
+    val at: LocalDate?,
+    /** Exact moment when TVmaze knows it. */
+    val airAt: OffsetDateTime?,
 )
 
 @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -74,9 +78,13 @@ data class ShowRow(
     /** returning, ended or canceled. */
     val status: String?,
     val genres: List<Int>,
+    /** Network ids, main one first; names in the snapshot's `networks`. */
+    val networks: List<Int>,
     val seasons: Int,
     val nextAir: NextAir?,
-    val addedAt: LocalDate,
+    /** On the group list; false = only here because a member tracks it. */
+    val listed: Boolean,
+    val addedAt: LocalDate?,
     val addedBy: Long?,
     val groupAvg: Double?,
     val groupN: Int,
@@ -89,12 +97,14 @@ data class ShowSnapshot(
     val version: String,
     val members: List<UserRef>,
     val genres: Map<Int, String>,
+    val networks: Map<Int, NetworkRef>,
     val rows: List<ShowRow>,
 )
 
 data class ShowOverlay(
     val version: String,
-    val mine: List<SeriesOp>,
+    /** Your op per title id. */
+    val mine: Map<Long, SeriesOp>,
     val pins: List<Long>,
     /** Shows with an episode waiting in Up next. */
     val upNext: Int,
@@ -114,6 +124,7 @@ class SeriesLists(
     private val groupLists: GroupLists,
     private val catalog: Catalog,
     private val shows: ShowCatalogReads,
+    private val schedule: SeriesSchedule,
     private val progress: SeriesProgress,
     private val scoring: ShowScoring,
     private val opinions: GroupOpinionReads,
@@ -142,7 +153,7 @@ class SeriesLists(
         val people = progress.of(listOf(viewer), ids).values.filter { it.progress.status == ShowStatus.WATCHING }
         return ShowOverlay(
             version = versions.of(group.ref.id),
-            mine = mine.values.flatten(),
+            mine = mine.mapNotNull { (id, ops) -> ops.firstOrNull()?.let { id to it } }.toMap(),
             pins = pins.of(viewer),
             upNext = people.count { it.progress.next != null },
             behind = people.sumOf { it.progress.aired - it.progress.seen },
@@ -154,24 +165,21 @@ class SeriesLists(
         version: String,
         lang: Lang,
     ): ShowSnapshot {
-        val all = groupLists.titles(group.ref.id)
-        val meta = catalog.listMeta(all.map { it.titleId }, lang)
-        val titles = meta.titles.filterValues { it.kind == TitleKind.SHOW }
-        val entries = all.filter { it.titleId in titles }
-        val ids = titles.keys
         val owners = visibility.sharedOwners(ContentKind.SHOWS, group.ref.id, group.member)
+        val entries = groupLists.titles(group.ref.id).associateBy { it.titleId }
+        // Shows a visible member tracks show up too, also when nobody put them on the list.
+        val tracked = schedule.tracked(owners).let { ids -> shows.skeletons(ids).filterValues { it.isNotEmpty() }.keys }
+        val meta = catalog.listMeta(entries.keys + tracked, lang)
+        val titles = meta.titles.filterValues { it.kind == TitleKind.SHOW && it.show != null }
+        val ids = titles.keys
         val ops = ops(owners, ids, group.member)
         val comments = opinions.read(ids, owners, group.member).comments
-        val facts = progress.facts(ids)
-        val info = shows.info(ids)
-        val today = progress.today()
         val rows =
-            entries.map { entry ->
-                val film = titles.getValue(entry.titleId)
+            titles.values.map { film ->
+                val show = requireNotNull(film.show)
+                val entry = entries[film.id]
                 val rowOps = ops[film.id].orEmpty()
                 val avg = Scores.average(rowOps.mapNotNull { it.s })
-                val episodes = facts.getValue(film.id).episodes
-                val next = episodes.firstOrNull { e -> e.airDate?.isAfter(today) ?: false }
                 ShowRow(
                     film.id,
                     film.title,
@@ -179,16 +187,14 @@ class SeriesLists(
                     film.year,
                     film.poster,
                     film.imdb?.toDouble(),
-                    info[film.id]?.status,
+                    show.status,
                     film.genres,
-                    episodes
-                        .map { it.season }
-                        .filter { it > 0 }
-                        .distinct()
-                        .size,
-                    next?.let { NextAir(it.season, it.number, requireNotNull(it.airDate)) },
-                    entry.addedAt.atZoneSameInstant(AMSTERDAM).toLocalDate(),
-                    entry.addedBy,
+                    show.networks,
+                    show.seasons,
+                    show.nextEpisode?.let { NextAir(it.season, it.number, it.airDate, it.airAt) },
+                    entry != null,
+                    entry?.addedAt?.atZoneSameInstant(AMSTERDAM)?.toLocalDate(),
+                    entry?.addedBy,
                     avg?.value,
                     avg?.n ?: 0,
                     comments[film.id] ?: 0,
@@ -200,6 +206,7 @@ class SeriesLists(
             version,
             users.refs(visibility.listedMembers(group.ref.id, group.member)),
             meta.genres,
+            meta.networks,
             rows,
         )
     }

@@ -201,6 +201,18 @@ class EpisodeWatches(
             .orderBy(DSL.max(WATCH.CREATED_AT).desc())
             .fetch(WATCH.TITLE_ID)
 
+    /** Shows any of [userIds] watched an episode of. */
+    fun showsOf(userIds: Collection<Long>): Set<Long> =
+        if (userIds.isEmpty()) {
+            emptySet()
+        } else {
+            db
+                .selectDistinct(WATCH.TITLE_ID)
+                .from(WATCH)
+                .where(WATCH.USER_ID.`in`(userIds), WATCH.EPISODE_ID.isNotNull)
+                .fetchSet(WATCH.TITLE_ID)
+        }
+
     private fun collect(
         condition: org.jooq.Condition,
         userIds: Collection<Long>,

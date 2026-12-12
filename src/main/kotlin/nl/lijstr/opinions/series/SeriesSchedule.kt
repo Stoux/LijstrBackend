@@ -3,8 +3,10 @@ package nl.lijstr.opinions.series
 import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.annotation.JsonValue
 import io.swagger.v3.oas.annotations.media.Schema
+import nl.lijstr.catalog.Airing
 import nl.lijstr.catalog.Catalog
 import nl.lijstr.catalog.Lang
+import nl.lijstr.catalog.ShowCatalog
 import nl.lijstr.identity.ReviewerPins
 import nl.lijstr.identity.UserGroupsLookup
 import nl.lijstr.opinions.calculation.Answer
@@ -24,6 +26,8 @@ data class ShowCard(
     val title: String,
     val subtitle: String?,
     val poster: String?,
+    /** Up next only. */
+    val backdrop: String? = null,
 )
 
 @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -74,11 +78,12 @@ data class CalendarItem(
     val date: LocalDate,
     /** Exact time when TVmaze knows it; else the item is all-day. */
     val at: OffsetDateTime?,
-    /** episode, or premiere for a season's first episode. */
+    /** episode; premiere for a season's first episode; release for a film on your Wil zien (layer wish, no ep). */
     val kind: String,
     val layer: Layer,
+    /** The show, or the film for a release. */
     val show: ShowCard,
-    val ep: EpisodeBrief,
+    val ep: EpisodeBrief?,
     val seen: Boolean,
 )
 
@@ -93,6 +98,7 @@ data class Calendar(
 class SeriesSchedule(
     private val db: DSLContext,
     private val shows: ShowCatalogReads,
+    private val showCatalog: ShowCatalog,
     private val catalog: Catalog,
     private val progress: SeriesProgress,
     private val watches: EpisodeWatches,
@@ -130,15 +136,16 @@ class SeriesSchedule(
                 }
             }
         val items = firstRun + rewatches
-        val cards = cards(items.map { it.first.first }, lang)
-        val episodes = items.associate { (key, _) -> key.second to shows.episode(key.second) }
+        val cards = cards(items.map { it.first.first }, lang, withBackdrop = true)
+        val names = catalog.episodeRefs(items.map { it.first.second })
+        val airDates = facts.values.flatMap { it.episodes }.associate { it.id to it.airDate }
         return items
             .mapNotNull { (key, person) ->
-                val ep = episodes[key.second] ?: return@mapNotNull null
+                val next = person.progress.next ?: return@mapNotNull null
                 val card = cards[key.first] ?: return@mapNotNull null
                 UpNextItem(
                     card,
-                    ep.brief(),
+                    EpisodeBrief(next.id, next.s, next.e, names[next.id]?.name, airDates[next.id], null),
                     key.third,
                     person.progress.aired - person.progress.seen,
                     person.progress.lastAt,
@@ -170,12 +177,29 @@ class SeriesSchedule(
                     }
                 }.filter { it.second in layers }
                 .toMap()
-        val cards = cards(shown.keys, lang)
+        // Wil zien holds films too: their release dates join the wish layer.
+        val releases = if (Layer.WISH in layers) showCatalog.releases(from, to, wish) else emptyList()
+        val cards = cards(shown.keys + releases.map { it.titleId }, lang)
         val seen = people.mapValues { (key, p) -> Progresses.seenIds(facts.getValue(key.second), p.viewing) }
-        val items =
-            shows.episodesIn(from, to, shown.keys).filter { specials || it.season != 0 }.mapNotNull { ep ->
-                item(ep, shown.getValue(ep.titleId), cards[ep.titleId], ep.id in seen[userId to ep.titleId].orEmpty())
+        val airing = showCatalog.airing(from, to, shown.keys).filter { specials || it.season != 0 }
+        val names = catalog.episodeRefs(airing.map { it.episodeId })
+        val episodes =
+            airing.mapNotNull { ep ->
+                val brief =
+                    EpisodeBrief(ep.episodeId, ep.season, ep.number, names[ep.episodeId]?.name, ep.airDate, ep.airAt)
+                item(
+                    ep,
+                    brief,
+                    shown.getValue(ep.titleId),
+                    cards[ep.titleId],
+                    ep.episodeId in seen[userId to ep.titleId].orEmpty(),
+                )
             }
+        val films =
+            releases.mapNotNull { r ->
+                cards[r.titleId]?.let { CalendarItem(r.date, null, RELEASE, Layer.WISH, it, null, false) }
+            }
+        val items = episodes + films
         val backlog =
             people.values.filter { it.progress.status == ShowStatus.WATCHING }.sumOf {
                 it.progress.aired -
@@ -199,38 +223,36 @@ class SeriesSchedule(
 
     // Wil zien and stopped shows only show their season premieres.
     private fun item(
-        ep: EpisodeRow,
+        ep: Airing,
+        brief: EpisodeBrief,
         layer: Layer,
         card: ShowCard?,
         seen: Boolean,
     ): CalendarItem? {
-        val premiere = ep.number == 1
         val premieresOnly = layer == Layer.WISH || layer == Layer.RETURNING
-        if (card == null || (premieresOnly && !premiere)) return null
-        return CalendarItem(
-            requireNotNull(ep.airDate),
-            ep.airAt,
-            if (premiere) "premiere" else "episode",
-            layer,
-            card,
-            ep.brief(),
-            seen,
-        )
+        if (card == null || (premieresOnly && !ep.premiere)) return null
+        return CalendarItem(ep.airDate, ep.airAt, if (ep.premiere) PREMIERE else EPISODE, layer, card, brief, seen)
     }
 
     /** Shows you have anything on: episodes watched, or answered yes (bulk entry). */
     fun candidates(userId: Long): List<Long> {
-        val answered =
-            db
-                .select(TITLE_STATE.TITLE_ID)
-                .from(TITLE_STATE)
-                .where(
-                    TITLE_STATE.USER_ID.eq(userId),
-                    TITLE_STATE.ANSWER.eq(Answer.YES.code).or(TITLE_STATE.SHOW_STATUS.isNotNull),
-                ).fetch(TITLE_STATE.TITLE_ID)
-        val all = (watches.showsOf(userId) + answered).distinct()
+        val all = (watches.showsOf(userId) + tracked(listOf(userId))).distinct()
         val withEpisodes = shows.skeletons(all).filterValues { it.isNotEmpty() }.keys
         return all.filter { it in withEpisodes }
+    }
+
+    /** Shows any of [userIds] tracks: an episode watched, answered yes or a status set. Films may be in it. */
+    fun tracked(userIds: Collection<Long>): Set<Long> {
+        if (userIds.isEmpty()) return emptySet()
+        val answered =
+            db
+                .selectDistinct(TITLE_STATE.TITLE_ID)
+                .from(TITLE_STATE)
+                .where(
+                    TITLE_STATE.USER_ID.`in`(userIds),
+                    TITLE_STATE.ANSWER.eq(Answer.YES.code).or(TITLE_STATE.SHOW_STATUS.isNotNull),
+                ).fetchSet(TITLE_STATE.TITLE_ID)
+        return watches.showsOf(userIds) + answered
     }
 
     private fun wished(userId: Long): Set<Long> =
@@ -243,10 +265,17 @@ class SeriesSchedule(
     private fun cards(
         ids: Collection<Long>,
         lang: Lang,
+        withBackdrop: Boolean = false,
     ): Map<Long, ShowCard> =
-        catalog.listMeta(ids.toSet(), lang).titles.mapValues { (_, m) ->
-            ShowCard(m.id, m.title, m.subtitle, m.poster)
+        catalog.listMeta(ids.toSet(), lang).titles.mapValues { (id, m) ->
+            // Only the title page meta has backdrops; Up next is a handful of shows.
+            val backdrop = if (withBackdrop) catalog.detail(id, lang)?.backdrop else null
+            ShowCard(m.id, m.title, m.subtitle, m.poster, backdrop)
         }
 
-    private fun EpisodeRow.brief() = EpisodeBrief(id, season, number, name, airDate, airAt)
+    private companion object {
+        const val EPISODE = "episode"
+        const val PREMIERE = "premiere"
+        const val RELEASE = "release"
+    }
 }
