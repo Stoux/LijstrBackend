@@ -2,6 +2,7 @@ package nl.lijstr.catalog.read
 
 import nl.lijstr.catalog.CastMember
 import nl.lijstr.catalog.CrewMember
+import nl.lijstr.catalog.EpisodeRef
 import nl.lijstr.catalog.ExternalTimelineRow
 import nl.lijstr.catalog.FilmMeta
 import nl.lijstr.catalog.GenreRef
@@ -15,11 +16,13 @@ import nl.lijstr.catalog.TitleDisplay
 import nl.lijstr.catalog.TitleKind
 import nl.lijstr.catalog.VideoRef
 import nl.lijstr.platform.jooq.Tables.CREDIT
+import nl.lijstr.platform.jooq.Tables.EPISODE
 import nl.lijstr.platform.jooq.Tables.FIELD_HISTORY
 import nl.lijstr.platform.jooq.Tables.GENRE
 import nl.lijstr.platform.jooq.Tables.PERSON
 import nl.lijstr.platform.jooq.Tables.PROVIDER
 import nl.lijstr.platform.jooq.Tables.SCORE_HISTORY
+import nl.lijstr.platform.jooq.Tables.SEASON
 import nl.lijstr.platform.jooq.Tables.TITLE
 import nl.lijstr.platform.jooq.Tables.TITLE_GENRE
 import nl.lijstr.platform.jooq.Tables.TITLE_PROVIDER
@@ -118,6 +121,71 @@ class TitleMetaQueries(
                     },
         )
     }
+
+    fun findLocal(
+        kind: TitleKind,
+        tmdbId: Long?,
+        imdbId: String?,
+    ): Long? {
+        val byTmdb = tmdbId?.let { TITLE.TMDB_ID.eq(it.toInt()) }
+        val byImdb = imdbId?.let { TITLE.IMDB_ID.eq(it) }
+        val match = listOfNotNull(byTmdb, byImdb).reduceOrNull { a, b -> a.or(b) } ?: return null
+        return dsl
+            .select(TITLE.ID)
+            .from(TITLE)
+            .where(TITLE.KIND.eq(kind.db), match)
+            .orderBy(TITLE.ID)
+            .limit(1)
+            .fetchOne(TITLE.ID)
+    }
+
+    fun episode(
+        titleId: Long,
+        season: Int,
+        number: Int,
+    ): Long? =
+        dsl
+            .select(EPISODE.ID)
+            .from(EPISODE)
+            .join(SEASON)
+            .on(SEASON.ID.eq(EPISODE.SEASON_ID))
+            .where(
+                EPISODE.TITLE_ID.eq(titleId),
+                SEASON.NUMBER.eq(season.toShort()),
+                EPISODE.NUMBER.eq(number.toShort()),
+            ).fetchOne(EPISODE.ID)
+
+    fun episodeRefs(ids: Collection<Long>): Map<Long, EpisodeRef> {
+        if (ids.isEmpty()) return emptyMap()
+        return dsl
+            .select(EPISODE.ID, SEASON.NUMBER, EPISODE.NUMBER, EPISODE.NAME)
+            .from(EPISODE)
+            .join(SEASON)
+            .on(SEASON.ID.eq(EPISODE.SEASON_ID))
+            .where(EPISODE.ID.`in`(ids))
+            .fetch()
+            .associate {
+                it.value1()!! to
+                    EpisodeRef(it.value1()!!, it.value2()!!.toInt(), it.value3()!!.toInt(), it.value4())
+            }
+    }
+
+    fun showTmdbId(titleId: Long): Long? =
+        dsl
+            .select(TITLE.TMDB_ID)
+            .from(TITLE)
+            .where(TITLE.ID.eq(titleId), TITLE.KIND.eq(TitleKind.SHOW.db))
+            .fetchOne(TITLE.TMDB_ID)
+            ?.toLong()
+
+    fun seasonNumbers(titleId: Long): List<Int> =
+        dsl
+            .select(SEASON.NUMBER)
+            .from(SEASON)
+            .where(SEASON.TITLE_ID.eq(titleId))
+            .orderBy(SEASON.NUMBER)
+            .fetch(SEASON.NUMBER)
+            .mapNotNull { it?.toInt() }
 
     /** Data changes and external score moves; each score row carries the value before it. */
     fun timeline(titleId: Long): List<ExternalTimelineRow> {

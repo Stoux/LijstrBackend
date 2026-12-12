@@ -2,6 +2,7 @@ package nl.lijstr.catalog.read
 
 import nl.lijstr.catalog.Catalog
 import nl.lijstr.catalog.CatalogSync
+import nl.lijstr.catalog.EpisodeRef
 import nl.lijstr.catalog.ExternalTimelineRow
 import nl.lijstr.catalog.FilmMeta
 import nl.lijstr.catalog.Lang
@@ -57,10 +58,32 @@ class CatalogService(
         tmdbId: Long,
     ): Long = sync.ensureTitle(kind, tmdbId)
 
+    override fun ensureTitle(
+        kind: TitleKind,
+        tmdbId: Long?,
+        imdbId: String?,
+    ): Long? =
+        meta.findLocal(kind, tmdbId, imdbId)
+            ?: (tmdbId ?: imdbId?.let { sync.findByImdb(kind, it) })?.let { sync.findOrPull(kind, it) }
+
+    override fun episode(
+        titleId: Long,
+        season: Int,
+        number: Int,
+    ): Long? =
+        meta.episode(titleId, season, number) ?: meta.showTmdbId(titleId)?.let { tmdbId ->
+            // A season we don't have yet (new on the server before our nightly sync).
+            sync.syncEpisodes(titleId, tmdbId, (meta.seasonNumbers(titleId) + season).distinct())
+            sync.announce(setOf(titleId))
+            meta.episode(titleId, season, number)
+        }
+
     override fun person(
         tmdbPersonId: Long,
         lang: Lang,
     ): PersonCredits? = discovery.person(tmdbPersonId, lang)
 
     override fun timeline(titleId: Long): List<ExternalTimelineRow> = meta.timeline(titleId)
+
+    override fun episodeRefs(ids: Collection<Long>): Map<Long, EpisodeRef> = meta.episodeRefs(ids)
 }

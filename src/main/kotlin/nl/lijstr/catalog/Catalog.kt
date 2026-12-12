@@ -49,6 +49,23 @@ interface Catalog {
         tmdbId: Long,
     ): Long
 
+    /**
+     * Our id for a title known by TMDB and/or IMDb id (media servers give either), pulled in when new;
+     * null when neither id leads to a TMDB title of that kind.
+     */
+    fun ensureTitle(
+        kind: TitleKind,
+        tmdbId: Long?,
+        imdbId: String?,
+    ): Long?
+
+    /** Our episode id by season and number; fetches the show's episodes once when it isn't there yet. */
+    fun episode(
+        titleId: Long,
+        season: Int,
+        number: Int,
+    ): Long?
+
     /** A person's full filmography, live from TMDB (cached), with our ids where we have the title. */
     fun person(
         tmdbPersonId: Long,
@@ -57,6 +74,9 @@ interface Catalog {
 
     /** Data changes and external score moves of a title, newest first. */
     fun timeline(titleId: Long): List<ExternalTimelineRow>
+
+    /** Season, number and name of these episodes; unknown ids are left out. */
+    fun episodeRefs(ids: Collection<Long>): Map<Long, EpisodeRef>
 
     companion object {
         const val DEFAULT_LIMIT = 20
@@ -206,6 +226,13 @@ data class PersonCredit(
 )
 
 /** `kind` field: a data change (`field`, `from`, `to`); `score`: an external score (`source`, `value`, `previous`). */
+data class EpisodeRef(
+    val id: Long,
+    val season: Int,
+    val number: Int,
+    val name: String?,
+)
+
 data class ExternalTimelineRow(
     val at: OffsetDateTime,
     val kind: String,
