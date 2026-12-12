@@ -16,6 +16,8 @@ import nl.lijstr.support.IntegrationTest
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.context.ApplicationEventPublisher
+import org.springframework.test.context.event.ApplicationEvents
+import org.springframework.test.context.event.RecordApplicationEvents
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.OffsetDateTime
@@ -26,7 +28,11 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+@RecordApplicationEvents
 class StatsIntegrationTest : IntegrationTest() {
+    @Autowired
+    lateinit var recorded: ApplicationEvents
+
     @Autowired
     lateinit var stats: StatsService
 
@@ -253,6 +259,12 @@ class StatsIntegrationTest : IntegrationTest() {
         val december = yir.nightly(LocalDate.of(year, 12, 5))
         assertEquals(false, december["frozen"])
         assertTrue((december["people"] as Int) >= 3)
+        // "Je jaar staat klaar" once: the first December snapshot, not the re-runs or the freeze.
+        val ready = { recorded.stream(YirSnapshotReady::class.java).filter { it.userId == people[0].id }.count() }
+        assertEquals(1, ready())
+        assertTrue(recorded.stream(YirSnapshotReady::class.java).anyMatch { it.groupId != null && it.year == year })
+        yir.nightly(LocalDate.of(year, 12, 6))
+        assertEquals(1, ready())
         val row =
             db
                 .selectFrom(
@@ -261,6 +273,7 @@ class StatsIntegrationTest : IntegrationTest() {
                 .fetchSingle()
         assertFalse(row.frozen!!)
         yir.nightly(LocalDate.of(year + 1, 1, 1))
+        assertEquals(1, ready())
         assertTrue(
             db
                 .selectFrom(
