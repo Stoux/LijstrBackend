@@ -2,8 +2,10 @@ package nl.lijstr.support
 
 import nl.lijstr.identity.Permission
 import nl.lijstr.platform.jooq.Tables.APP_USER
+import nl.lijstr.platform.jooq.Tables.EPISODE
 import nl.lijstr.platform.jooq.Tables.GROUP_MEMBER
 import nl.lijstr.platform.jooq.Tables.GROUP_TITLE
+import nl.lijstr.platform.jooq.Tables.SEASON
 import nl.lijstr.platform.jooq.Tables.SEEN_SUGGESTION
 import nl.lijstr.platform.jooq.Tables.TITLE
 import nl.lijstr.platform.jooq.Tables.TITLE_TEXT
@@ -12,6 +14,7 @@ import nl.lijstr.platform.jooq.Tables.USER_PERMISSION
 import nl.lijstr.platform.jooq.Tables.USER_SETTING
 import org.jooq.DSLContext
 import java.math.BigDecimal
+import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -94,6 +97,97 @@ class Fixtures(
             .set(GROUP_MEMBER.USER_ID, user.id)
             .execute()
     }
+
+    /** Episode ids by (season, number); season ids by number. */
+    data class Show(
+        val id: Long,
+        val seasons: Map<Int, Long>,
+        val episodes: Map<Pair<Int, Int>, Long>,
+    ) {
+        fun ep(
+            season: Int,
+            number: Int,
+        ): Long = episodes.getValue(season to number)
+    }
+
+    /**
+     * A show with [episodeCounts] episodes per season (season 1 upward, plus [specials] in season
+     * 0). Everything aired a year ago except the last [unaired] episodes of the last season.
+     */
+    fun show(
+        title: String = "Testserie",
+        episodeCounts: List<Int> = listOf(3, 3),
+        unaired: Int = 0,
+        specials: Int = 0,
+        status: String = "returning",
+        vararg groupIds: Long,
+    ): Show {
+        val id =
+            db
+                .insertInto(TITLE)
+                .set(TITLE.KIND, "show")
+                .set(TITLE.TMDB_ID, tmdbCounter.incrementAndGet())
+                .set(TITLE.ORIGINAL_TITLE, title)
+                .set(TITLE.YEAR, 2020.toShort())
+                .set(TITLE.STATUS, status)
+                .returning(TITLE.ID)
+                .fetchOne()!!
+                .id
+        listOf("en", "nl").forEach {
+            db
+                .insertInto(
+                    TITLE_TEXT,
+                ).set(TITLE_TEXT.TITLE_ID, id)
+                .set(TITLE_TEXT.LANG, it)
+                .set(TITLE_TEXT.TITLE, title)
+                .execute()
+        }
+        val aired = LocalDate.now().minusYears(1)
+        val future = LocalDate.now().plusMonths(1)
+        val counts = listOf(specials) + episodeCounts
+        val seasons = mutableMapOf<Int, Long>()
+        val episodes = mutableMapOf<Pair<Int, Int>, Long>()
+        counts.forEachIndexed { season, count ->
+            if (season == 0 && count == 0) return@forEachIndexed
+            val seasonId =
+                db
+                    .insertInto(SEASON)
+                    .set(SEASON.TITLE_ID, id)
+                    .set(SEASON.NUMBER, season.toShort())
+                    .set(SEASON.EPISODE_COUNT, count.toShort())
+                    .returning(SEASON.ID)
+                    .fetchOne()!!
+                    .id
+            seasons[season] = seasonId
+            (1..count).forEach { number ->
+                val last = season == counts.lastIndex && number > count - unaired
+                val airDate = if (last) future.plusDays(number.toLong()) else aired.plusDays(season * 10L + number)
+                episodes[season to number] = episode(id, seasonId, season, number, airDate)
+            }
+        }
+        groupIds.forEach { onGroupList(it, id) }
+        return Show(id, seasons, episodes)
+    }
+
+    private fun episode(
+        titleId: Long,
+        seasonId: Long,
+        season: Int,
+        number: Int,
+        airDate: LocalDate,
+    ): Long =
+        db
+            .insertInto(EPISODE)
+            .set(EPISODE.SEASON_ID, seasonId)
+            .set(EPISODE.TITLE_ID, titleId)
+            .set(EPISODE.NUMBER, number.toShort())
+            .set(EPISODE.NAME, "S${season}E$number")
+            .set(EPISODE.AIR_DATE, airDate)
+            .set(EPISODE.IMDB_RATING, BigDecimal.valueOf(8.0))
+            .set(EPISODE.IMDB_VOTES, 100)
+            .returning(EPISODE.ID)
+            .fetchOne()!!
+            .id
 
     /** A catalog movie with English and Dutch text, optionally on group lists. */
     fun movie(

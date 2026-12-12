@@ -30,6 +30,9 @@ class UserDirectory(
 
     fun idOf(username: String): Long? = users.findByUsername(username)?.id
 
+    /** Of [ids], who include specials in series progress by default. */
+    fun includingSpecials(ids: Collection<Long>): Set<Long> = users.includingSpecials(ids)
+
     /** "nl" or "en"; Dutch for unknown people. */
     fun uiLang(id: Long): String = users.findById(id)?.uiLang ?: "nl"
 

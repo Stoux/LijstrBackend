@@ -182,6 +182,17 @@ class UserRepository(
 
     fun passkeyCount(id: Long): Int = db.fetchCount(PASSKEY, PASSKEY.USER_ID.eq(id))
 
+    fun includingSpecials(ids: Collection<Long>): Set<Long> =
+        if (ids.isEmpty()) {
+            emptySet()
+        } else {
+            db
+                .select(USER_SETTING.USER_ID)
+                .from(USER_SETTING)
+                .where(USER_SETTING.USER_ID.`in`(ids), USER_SETTING.INCLUDE_SPECIALS_DEFAULT.isTrue)
+                .fetchSet(USER_SETTING.USER_ID)
+        }
+
     private fun AppUserRecord.toAccount() =
         UserAccount(
             id = id,
