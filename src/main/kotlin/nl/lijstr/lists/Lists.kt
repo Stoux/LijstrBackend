@@ -70,6 +70,7 @@ data class ListOverview(
 /** A title went onto a list; [groupId] set for a group's list. */
 data class ListItemAdded(
     val listId: Long,
+    val listName: String,
     val titleId: Long,
     val userId: Long,
     val groupId: Long?,
@@ -239,7 +240,7 @@ class Lists(
                 .onConflictDoNothing()
                 .execute() > 0
         touch(record)
-        if (added) events.publishEvent(ListItemAdded(id, titleId, viewer, record.ownerGroupId))
+        if (added) events.publishEvent(ListItemAdded(id, record.name, titleId, viewer, record.ownerGroupId))
     }
 
     fun note(
