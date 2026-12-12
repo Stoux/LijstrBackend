@@ -212,6 +212,14 @@ class SecurityConfiguration {
                 // The secret token in the URL is the credential (calendar apps can't log in).
                 HttpMethod.GET to "/api/v1/ical/{token}.ics",
                 HttpMethod.POST to WEBHOOKS,
+                // Filmavond guests have no account: the controller lets in members and signed guest tokens only.
+                HttpMethod.GET to "/api/v1/movie-nights/{code}",
+                HttpMethod.POST to "/api/v1/movie-nights/{code}/guests",
+                HttpMethod.POST to "/api/v1/movie-nights/{code}/leave",
+                HttpMethod.PUT to "/api/v1/movie-nights/{code}/answers",
+                HttpMethod.GET to "/api/v1/movie-nights/{code}/stream",
+                HttpMethod.GET to "/api/v1/movie-nights/{code}/deck",
+                HttpMethod.PUT to "/api/v1/movie-nights/{code}/votes/{titleId}",
             )
 
         private fun post(path: String) = PathPatternRequestMatcher.pathPattern(HttpMethod.POST, path)

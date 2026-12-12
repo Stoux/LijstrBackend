@@ -17,6 +17,9 @@ class ApiClient(
     var ip: String = "127.0.0.1",
 ) {
     val cookies = mutableMapOf<String, String>()
+
+    /** Sent with every call, like a guest token. */
+    val headers = mutableMapOf<String, String>()
     val json: JsonMapper = JsonMapper.builder().build()
 
     /** Primes the CSRF cookie, like the app shell's first ping. */
@@ -63,6 +66,7 @@ class ApiClient(
                 it
             }
         cookies.forEach { (name, value) -> request.cookie(jakarta.servlet.http.Cookie(name, value)) }
+        headers.forEach { (name, value) -> request.header(name, value) }
         if (csrf) cookies["XSRF-TOKEN"]?.let { request.header("X-XSRF-TOKEN", it) }
         if (body != null) {
             request.contentType(MediaType.APPLICATION_JSON)
@@ -71,6 +75,14 @@ class ApiClient(
         val response = mockMvc.perform(request).andReturn().response
         remember(response)
         return Response(response, json)
+    }
+
+    /** Opens a server-sent event stream; its content grows as events arrive. */
+    fun stream(path: String): MockHttpServletResponse {
+        val request = MockMvcRequestBuilders.get(path).accept(MediaType.TEXT_EVENT_STREAM)
+        cookies.forEach { (name, value) -> request.cookie(jakarta.servlet.http.Cookie(name, value)) }
+        headers.forEach { (name, value) -> request.header(name, value) }
+        return mockMvc.perform(request).andReturn().response
     }
 
     private fun remember(response: MockHttpServletResponse) {
