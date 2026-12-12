@@ -170,30 +170,35 @@ class ShowPagesIntegrationTest : IntegrationTest() {
     }
 
     @Test
-    fun `profile series, off-list shows for the owner only`() {
+    fun `profile series with tracked shows, the user block and readable reviews`() {
         val me = viewer()
         val kim = viewer()
         val (groupId, _) = fixtures.group(members = arrayOf(me, kim))
         val listed = fixtures.show("Op de lijst", listOf(2), 0, 0, "ended", groupId)
-        val unlisted = fixtures.show("Alleen van mij", listOf(3))
+        val tracked = fixtures.show("Alleen van mij", listOf(3))
+        fixtures.show("Niet gevolgd", listOf(1))
         val api = loggedIn(me)
         api.put("/api/v1/shows/${listed.id}/seasons", mapOf("states" to listOf(mapOf("n" to 1, "state" to "all"))))
-        api.post("/api/v1/episodes/${unlisted.ep(1, 1)}/checkin")
+        api.post("/api/v1/episodes/${tracked.ep(1, 1)}/checkin")
+        api.post(
+            "/api/v1/shows/${listed.id}/log",
+            mapOf(
+                "mode" to "new",
+                "rating" to mapOf("s" to 8.0, "review" to "Alleen voor leden", "visibility" to "members"),
+            ),
+        )
 
         val own = api.get("/api/v1/users/${me.username}/shows")
         val kims = loggedIn(kim).get("/api/v1/users/${me.username}/shows")
 
         assertEquals(200, own.status, "$own")
-        assertEquals(
-            setOf(listed.id, unlisted.id),
-            own.body["shows"]
-                .values()
-                .map { it["id"].asLong() }
-                .toSet(),
-        )
+        assertEquals(me.id, own.body["user"]["user"]["id"].asLong())
+        assertEquals(false, own.body["user"]["profilePublic"].asBoolean())
         assertEquals(3, own.body["stats"]["episodes"].asInt())
         assertEquals(1, own.body["stats"]["finished"].asInt())
-        assertEquals(listOf(listed.id), kims.body["shows"].values().map { it["id"].asLong() })
+        val ids = kims.body["shows"].values().associateBy { it["id"].asLong() }
+        assertEquals(setOf(listed.id, tracked.id), ids.keys)
+        assertEquals("Alleen voor leden", ids.getValue(listed.id)["review"].asString())
         assertEquals(404, client().get("/api/v1/users/${me.username}/shows").status)
     }
 

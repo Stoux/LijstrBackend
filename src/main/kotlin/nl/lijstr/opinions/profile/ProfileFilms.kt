@@ -53,6 +53,9 @@ data class ProfileTitle(
     val s: Double?,
     val r: Boolean?,
     val d: LocalDate?,
+    /** The review text when the viewer may read it. */
+    val review: String?,
+    val spoiler: Boolean?,
 )
 
 data class DiaryEntry(
@@ -63,6 +66,7 @@ data class DiaryEntry(
 )
 
 data class ProfileFilmsView(
+    val user: ProfileUser,
     val stats: ProfileStats,
     val titles: List<ProfileTitle>,
     val diary: List<DiaryEntry>,
@@ -78,8 +82,7 @@ class ProfileFilms(
     private val db: DSLContext,
     private val currentUsers: CurrentUsers,
     private val users: UserDirectory,
-    private val groups: UserGroupsLookup,
-    private val visibility: VisibilityService,
+    private val profiles: ProfileSupport,
     private val groupLists: GroupLists,
     private val opinions: GroupOpinionReads,
     private val catalog: Catalog,
@@ -91,11 +94,10 @@ class ProfileFilms(
         @PathVariable username: String,
     ): ProfileFilmsView {
         val viewer = currentUsers.current()?.id
-        val owner = users.idOf(username) ?: throw ApiException(ErrorCode.NOT_FOUND)
-        val shared = groups.groupsOf(owner).filter { visibility.canSee(viewer, owner, ContentKind.MOVIES, it.id) }
-        if (viewer != owner && shared.isEmpty()) throw ApiException(ErrorCode.NOT_FOUND)
-        val member = viewer == owner || shared.any { viewer in visibility.listedMembers(it.id, true) }
-        val onLists = shared.flatMap { g -> groupLists.titles(g.id).map { it.titleId } }.toSet()
+        val access = profiles.access(viewer, username, ContentKind.MOVIES)
+        val owner = access.owner
+        val member = access.member
+        val onLists = access.shared.flatMap { g -> groupLists.titles(g.id).map { it.titleId } }.toSet()
         val meta =
             catalog
                 .listMeta(if (viewer == owner) ownTitles(owner) + onLists else onLists, users.langFor(viewer))
@@ -103,6 +105,7 @@ class ProfileFilms(
                 .filterValues { it.kind == TitleKind.MOVIE }
         val listed = onLists.filter { it in meta }
         val ops = opinions.read(meta.keys, listOf(owner), membersOnly = member).ops.mapValues { it.value.single() }
+        val reviews = profiles.reviews(access, ops.keys)
         val titles =
             ops
                 .mapNotNull { (titleId, op) ->
@@ -118,6 +121,8 @@ class ProfileFilms(
                             op.s,
                             op.r,
                             op.d,
+                            reviews[titleId]?.text,
+                            reviews[titleId]?.spoiler,
                         )
                     }
                 }.sortedWith(compareByDescending<ProfileTitle> { it.d }.thenBy { it.title })
@@ -127,6 +132,7 @@ class ProfileFilms(
                 .map { (id, w) -> DiaryEntry(id, requireNotNull(w.at), w.precision, w.partial) }
         val open = listed.map { id -> OpenTitle(id, ops[id]?.a ?: Answer.NONE, false, false, false, 0, null) }
         return ProfileFilmsView(
+            profiles.header(access, Outstanding.filled(open).pct),
             ProfileStats(
                 seen = titles.count { it.a == Answer.YES },
                 scored = titles.count { it.s != null },
