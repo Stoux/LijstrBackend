@@ -85,7 +85,8 @@ class FilmListController(
         val viewer = currentUsers.current()?.id
         val group = group(viewer, slug)
         val view = films.snapshot(group, users.langFor(viewer, lang))
-        val etag = "\"${view.etag}\""
+        // Weak: Tomcat won't gzip a response with a strong ETag, and the snapshot is big.
+        val etag = "W/\"${view.etag}\""
         if (request.checkNotModified(etag)) return ResponseEntity.status(NOT_MODIFIED).eTag(etag).build()
         return ResponseEntity
             .ok()
