@@ -41,6 +41,20 @@ lijstr:
   mail:
     from: ${LIJSTR_MAIL_FROM:Lijstr <noreply@lijstr.nl>}
     postmark-token: ${POSTMARK_TOKEN:}
+  external:
+    tmdb:
+      api-key: ${TMDB_API_KEY:}
+    mdblist:
+      # Empty key turns the MDBList job off.
+      api-key: ${MDBLIST_API_KEY:}
+  jobs:
+    enabled: ${LIJSTR_JOBS_ENABLED:true}
+    # Europe/Amsterdam; IMDb publishes its datasets overnight.
+    cron:
+      imdb: "0 0 3 * * *"
+      tmdb: "0 30 3 * * *"
+      tvmaze: "0 30 5 * * *"
+      mdblist: "0 0 6 * * *"
 
 management:
   server:
@@ -53,6 +67,10 @@ management:
     health:
       probes:
         enabled: true
+  health:
+    # Prod sends through Postmark, so a dead SMTP host must not mark the app down.
+    mail:
+      enabled: false
   info:
     build:
       enabled: true

@@ -57,13 +57,14 @@ dependencies {
     implementation(libs.spring.boot.starter.session.jdbc)
     implementation(libs.spring.boot.starter.mail)
     implementation(libs.spring.security.webauthn)
-    implementation(libs.caffeine)
     implementation(libs.spring.modulith.starter.core)
     implementation(libs.springdoc.webmvc.api)
     implementation(libs.sentry.spring.boot)
     implementation(libs.sentry.logback)
     implementation(libs.jackson.module.kotlin)
     implementation(libs.kotlin.reflect)
+    implementation(libs.caffeine)
+    implementation(libs.mysql)
     runtimeOnly(libs.flyway.postgresql)
     runtimeOnly(libs.postgresql)
 
@@ -75,6 +76,7 @@ dependencies {
     testImplementation(libs.spring.modulith.docs)
     testImplementation(libs.testcontainers.postgresql)
     testImplementation(libs.testcontainers.junit)
+    testImplementation(libs.testcontainers.mysql)
     testImplementation(libs.kotlin.test.junit5)
     testImplementation(libs.mockk)
     testImplementation(libs.webauthn4j.test)
@@ -98,6 +100,8 @@ sourceSets.main {
 tasks.withType<Test>().configureEach {
     useJUnitPlatform()
     systemProperty("lijstr.openapi.output", openApiOutput.get().asFile.absolutePath)
+    // Tests call jobs directly, never on a schedule.
+    systemProperty("lijstr.jobs.enabled", "false")
 }
 
 val openApiTest = "nl.lijstr.platform.web.OpenApiSpecTest"

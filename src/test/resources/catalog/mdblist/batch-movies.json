@@ -1,0 +1,30 @@
+[
+  {
+    "id": 406,
+    "imdb_id": "tt0113247",
+    "title": "La Haine",
+    "year": 1995,
+    "type": "movie",
+    "score": 86,
+    "ids": {"imdb": "tt0113247", "tmdb": 406, "trakt": 307},
+    "ratings": [
+      {"source": "imdb", "value": 8.1, "score": 81, "votes": 210000},
+      {"source": "metacritic", "value": 84, "score": 84, "votes": 20},
+      {"source": "tomatoes", "value": 96, "score": 96, "votes": 56},
+      {"source": "letterboxd", "value": 4.24, "score": 85, "votes": 400000},
+      {"source": "tmdb", "value": 81, "score": 81, "votes": 4860}
+    ]
+  },
+  {
+    "id": 496243,
+    "imdb_id": "tt6751668",
+    "title": "Parasite",
+    "year": 2019,
+    "type": "movie",
+    "ids": {"imdb": "tt6751668", "tmdb": 496243},
+    "ratings": [
+      {"source": "metacritic", "value": null, "score": null},
+      {"source": "letterboxd", "value": 4.5}
+    ]
+  }
+]

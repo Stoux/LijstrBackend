@@ -7,6 +7,9 @@ spring:
 
 lijstr:
   public-url: ${LIJSTR_PUBLIC_URL:https://lijstr.test}
+  jobs:
+    # Catalog jobs only when asked for locally.
+    enabled: ${LIJSTR_JOBS_ENABLED:false}
 
 server:
   address: 127.0.0.1
