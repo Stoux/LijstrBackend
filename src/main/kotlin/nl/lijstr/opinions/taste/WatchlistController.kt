@@ -5,8 +5,8 @@ import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.tags.Tag
 import nl.lijstr.identity.CurrentUsers
 import nl.lijstr.identity.UserDirectory
-import nl.lijstr.opinions.list.CatalogReads
-import nl.lijstr.opinions.list.ProviderInfo
+import nl.lijstr.opinions.catalog.CatalogReads
+import nl.lijstr.opinions.catalog.ProviderInfo
 import nl.lijstr.platform.jooq.Tables.TITLE_STATE
 import org.jooq.DSLContext
 import org.springframework.web.bind.annotation.GetMapping

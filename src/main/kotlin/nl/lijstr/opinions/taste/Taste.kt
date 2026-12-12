@@ -12,7 +12,7 @@ import nl.lijstr.opinions.calculation.Habits
 import nl.lijstr.opinions.calculation.Match
 import nl.lijstr.opinions.calculation.OtherScore
 import nl.lijstr.opinions.calculation.TasteMatch
-import nl.lijstr.opinions.list.CatalogReads
+import nl.lijstr.opinions.catalog.CatalogReads
 import nl.lijstr.platform.jooq.Tables.RATING
 import org.jooq.DSLContext
 import org.springframework.context.event.EventListener

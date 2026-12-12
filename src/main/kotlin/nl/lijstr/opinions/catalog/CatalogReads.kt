@@ -1,4 +1,4 @@
-package nl.lijstr.opinions.list
+package nl.lijstr.opinions.catalog
 
 import nl.lijstr.platform.jooq.Tables.CREDIT
 import nl.lijstr.platform.jooq.Tables.GENRE
@@ -33,8 +33,8 @@ data class ProviderInfo(
 )
 
 /**
- * Read-only catalog lookups for the film lists. Stand-in until the catalog module offers them
- * (asked of Data); keep every catalog table read in here so the switch is one file.
+ * Read-only catalog lookups for lists and pages. Stand-in until the catalog module offers them
+ * (asked of Data); every catalog table read lives in this package so the switch stays small.
  */
 @Component
 class CatalogReads(

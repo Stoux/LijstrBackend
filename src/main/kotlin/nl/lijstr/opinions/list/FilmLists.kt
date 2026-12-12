@@ -16,6 +16,8 @@ import nl.lijstr.opinions.calculation.OpenBuckets
 import nl.lijstr.opinions.calculation.OpenTitle
 import nl.lijstr.opinions.calculation.Outstanding
 import nl.lijstr.opinions.calculation.Scores
+import nl.lijstr.opinions.catalog.CatalogReads
+import nl.lijstr.opinions.catalog.ProviderInfo
 import nl.lijstr.platform.cache.ContentVersions
 import nl.lijstr.watching.Watches
 import org.springframework.stereotype.Service

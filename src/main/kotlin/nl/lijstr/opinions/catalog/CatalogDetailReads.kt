@@ -1,4 +1,4 @@
-package nl.lijstr.opinions.list
+package nl.lijstr.opinions.catalog
 
 import com.fasterxml.jackson.annotation.JsonInclude
 import nl.lijstr.platform.jooq.Tables.CREDIT

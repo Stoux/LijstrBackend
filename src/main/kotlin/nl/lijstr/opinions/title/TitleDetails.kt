@@ -11,8 +11,8 @@ import nl.lijstr.identity.UserGroupsLookup
 import nl.lijstr.identity.UserRef
 import nl.lijstr.opinions.calculation.Answer
 import nl.lijstr.opinions.calculation.Scores
-import nl.lijstr.opinions.list.CatalogDetailReads
-import nl.lijstr.opinions.list.TitleMeta
+import nl.lijstr.opinions.catalog.CatalogDetailReads
+import nl.lijstr.opinions.catalog.TitleMeta
 import nl.lijstr.opinions.write.MyTitle
 import nl.lijstr.opinions.write.MyTitles
 import nl.lijstr.opinions.write.RatingVersion
