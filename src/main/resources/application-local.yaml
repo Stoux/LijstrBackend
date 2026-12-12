@@ -11,3 +11,8 @@ server:
 management:
   server:
     address: 127.0.0.1
+
+lijstr:
+  jobs:
+    # Catalog jobs only when asked for locally.
+    enabled: ${LIJSTR_JOBS_ENABLED:false}

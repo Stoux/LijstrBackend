@@ -68,6 +68,14 @@ lijstr:
     mdblist:
       # Empty key turns the MDBList job off.
       api-key: ${MDBLIST_API_KEY:}
+  jobs:
+    enabled: ${LIJSTR_JOBS_ENABLED:true}
+    # Europe/Amsterdam; IMDb publishes its datasets overnight.
+    cron:
+      imdb: "0 0 3 * * *"
+      tmdb: "0 30 3 * * *"
+      tvmaze: "0 30 5 * * *"
+      mdblist: "0 0 6 * * *"
 
 sentry:
   # Empty DSN disables Sentry.

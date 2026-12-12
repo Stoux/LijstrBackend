@@ -99,6 +99,8 @@ sourceSets.main {
 tasks.withType<Test>().configureEach {
     useJUnitPlatform()
     systemProperty("lijstr.openapi.output", openApiOutput.get().asFile.absolutePath)
+    // Tests call jobs directly, never on a schedule.
+    systemProperty("lijstr.jobs.enabled", "false")
 }
 
 val openApiTest = "nl.lijstr.platform.web.OpenApiSpecTest"
