@@ -1,11 +1,13 @@
 package nl.lijstr.integrations.playback
 
+import nl.lijstr.integrations.PlaybackLogged
 import nl.lijstr.platform.jooq.Tables.PLAYBACK
 import nl.lijstr.platform.jooq.Tables.SEEN_SUGGESTION
 import nl.lijstr.platform.jooq.Tables.TITLE_STATE
 import nl.lijstr.platform.jooq.Tables.WATCH
 import org.jooq.DSLContext
 import org.jooq.impl.DSL
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Component
 import java.time.Instant
 import java.time.OffsetDateTime
@@ -35,6 +37,7 @@ data class RecordedPlay(
 @Component
 class PlaybackStore(
     private val dsl: DSLContext,
+    private val events: ApplicationEventPublisher,
 ) {
     fun context(
         connectionId: Long,
@@ -159,10 +162,20 @@ class PlaybackStore(
             .groupBy({ it.suggestionId!! }, { RecordedPlay(it.id!!, it.episodeId, it.playedAt!!) })
 
     /**
-     * Confirms: one dated watch per recorded play (only [episodeIds] for shows when given), the
-     * title marked seen and off the watchlist, the suggestion resolved. Returns the watches written.
+     * Confirms: one dated watch per recorded play (only [episodeIds] for shows when given), a movie
+     * marked seen and off the watchlist, the suggestion resolved. Show status follows from the
+     * episode watches, so shows' title state is left alone. Returns the watches written.
      */
     fun confirm(
+        s: Suggestion,
+        episodeIds: Set<Long>?,
+    ): Int {
+        val written = write(s, episodeIds)
+        if (written > 0) events.publishEvent(PlaybackLogged(s.userId, s.titleId))
+        return written
+    }
+
+    private fun write(
         s: Suggestion,
         episodeIds: Set<Long>?,
     ): Int =
@@ -187,7 +200,7 @@ class PlaybackStore(
                     .set(WATCH.SOURCE, "playback")
                     .execute()
             }
-            if (plays.isNotEmpty()) markSeen(db, s.userId, s.titleId)
+            if (plays.any { it.episodeId == null }) markSeen(db, s.userId, s.titleId)
             resolve(db, s.id, "confirmed")
             plays.size
         }

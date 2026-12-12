@@ -14,6 +14,8 @@ import nl.lijstr.platform.jooq.Tables.WEBHOOK_EVENT
 import nl.lijstr.support.ApiClient
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.test.context.event.ApplicationEvents
+import org.springframework.test.context.event.RecordApplicationEvents
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart
 import tools.jackson.databind.json.JsonMapper
 import tools.jackson.databind.node.ObjectNode
@@ -23,7 +25,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
+@RecordApplicationEvents
 class PlaybackFlowTest : IntegrationsTestBase() {
+    @Autowired
+    lateinit var events: ApplicationEvents
+
     @Autowired
     lateinit var poll: PlaybackPoll
 
@@ -139,6 +145,9 @@ class PlaybackFlowTest : IntegrationsTestBase() {
                 .where(WATCH.USER_ID.eq(mateUser.id))
                 .fetch(WATCH.EPISODE_ID),
         )
+        // Shows get their status from episode watches; the title state stays untouched.
+        assertEquals(0, db.fetchCount(TITLE_STATE, TITLE_STATE.USER_ID.eq(mateUser.id)))
+        assertEquals(listOf(PlaybackLogged(mateUser.id, showId)), events.stream(PlaybackLogged::class.java).toList())
     }
 
     @Test

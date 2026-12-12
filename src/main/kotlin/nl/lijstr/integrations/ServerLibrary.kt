@@ -11,6 +11,15 @@ data class ServerCopy(
     val link: String?,
 )
 
+/**
+ * A confirmed (or auto-logged) playback wrote watches and marked the title seen, outside the
+ * opinions and watching APIs; listeners refresh what depends on that, like list snapshots.
+ */
+data class PlaybackLogged(
+    val userId: Long,
+    val titleId: Long,
+)
+
 /** "Op server" for other modules (the films overlay, title pages). */
 interface ServerLibrary {
     /** Per title id, the servers that have it among those [viewerId] owns or is on the access list of. */
