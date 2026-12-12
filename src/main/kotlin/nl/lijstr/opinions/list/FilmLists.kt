@@ -1,0 +1,209 @@
+package nl.lijstr.opinions.list
+
+import com.fasterxml.jackson.annotation.JsonInclude
+import com.github.benmanes.caffeine.cache.Cache
+import com.github.benmanes.caffeine.cache.Caffeine
+import nl.lijstr.groups.GroupLists
+import nl.lijstr.groups.permission.ContentKind
+import nl.lijstr.groups.permission.ViewedGroup
+import nl.lijstr.groups.permission.VisibilityService
+import nl.lijstr.identity.ReviewerPins
+import nl.lijstr.identity.UserDirectory
+import nl.lijstr.identity.UserRef
+import nl.lijstr.opinions.calculation.Answer
+import nl.lijstr.opinions.calculation.Filled
+import nl.lijstr.opinions.calculation.OpenBuckets
+import nl.lijstr.opinions.calculation.OpenTitle
+import nl.lijstr.opinions.calculation.Outstanding
+import nl.lijstr.opinions.calculation.Scores
+import nl.lijstr.platform.cache.ContentVersions
+import nl.lijstr.watching.Watches
+import org.springframework.stereotype.Service
+import java.time.LocalDate
+import java.time.ZoneId
+
+@JsonInclude(JsonInclude.Include.NON_NULL)
+data class FilmRow(
+    val id: Long,
+    val title: String,
+    val subtitle: String?,
+    val year: Int?,
+    val poster: String?,
+    val runtime: Int?,
+    val imdb: Double?,
+    val imdbVotes: Int?,
+    val mc: Int?,
+    val genres: List<Int>,
+    val providers: List<Int>,
+    val people: List<Long>,
+    val addedAt: LocalDate,
+    val addedBy: Long?,
+    val groupAvg: Double?,
+    val groupN: Int,
+    val comments: Int,
+    val ops: List<Op>,
+)
+
+/** The shared part of the Films list: the same for every member, cached per version. */
+data class FilmSnapshot(
+    val groupId: Long,
+    val version: String,
+    val members: List<UserRef>,
+    val people: Map<Long, String>,
+    val genres: Map<Int, String>,
+    val providers: Map<Int, ProviderInfo>,
+    val rows: List<FilmRow>,
+)
+
+data class OpenCounts(
+    val todo: Int,
+    val forYou: Int,
+    val noScore: Int,
+    val notSeen: Int,
+)
+
+/** The viewer's own part: small, never cached. */
+data class FilmOverlay(
+    val version: String,
+    val mine: List<Op>,
+    val pins: List<Long>,
+    val open: OpenCounts,
+    val filled: Filled,
+)
+
+data class SnapshotView(
+    val etag: String,
+    val snapshot: () -> FilmSnapshot,
+)
+
+/** The Films list of a group as one snapshot plus a per-user overlay (m3-films.md "Contract"). */
+@Service
+class FilmLists(
+    private val visibility: VisibilityService,
+    private val groupLists: GroupLists,
+    private val opinions: GroupOpinionReads,
+    private val catalog: CatalogReads,
+    private val users: UserDirectory,
+    private val versions: ContentVersions,
+    private val pins: ReviewerPins,
+    private val watches: Watches,
+) {
+    private val cache: Cache<String, FilmSnapshot> = Caffeine.newBuilder().maximumSize(CACHED).build()
+
+    /** The ETag is known before the (possibly cached) snapshot gets built, so a 304 costs nothing. */
+    fun snapshot(
+        group: ViewedGroup,
+        lang: String,
+    ): SnapshotView {
+        val version = versions.of(group.ref.id)
+        val key = "films-${group.ref.id}-$version-${if (group.member) "m" else "p"}-$lang"
+        return SnapshotView(key) { cache.get(key) { build(group, version, lang) } }
+    }
+
+    fun overlay(
+        group: ViewedGroup,
+        viewer: Long,
+    ): FilmOverlay {
+        val titles = open(group, viewer)
+        val mine =
+            opinions
+                .read(titles.map { it.titleId }, listOf(viewer), membersOnly = true)
+                .ops.values
+                .flatten()
+        val buckets = Outstanding.buckets(titles)
+        return FilmOverlay(
+            version = versions.of(group.ref.id),
+            mine = mine,
+            pins = pins.of(viewer),
+            open = OpenCounts(buckets.todo.size, buckets.forYou.size, buckets.noScore.size, buckets.notSeen.size),
+            filled = Outstanding.filled(titles),
+        )
+    }
+
+    fun outstanding(
+        group: ViewedGroup,
+        viewer: Long,
+    ): Pair<OpenBuckets, Map<Long, Long?>> {
+        val suggested = watches.openSuggestions(viewer)
+        return Outstanding.buckets(open(group, viewer, suggested.keys)) to suggested
+    }
+
+    /** Every title on the list as Openstaand sees it for [viewer]. */
+    private fun open(
+        group: ViewedGroup,
+        viewer: Long,
+        suggested: Set<Long> = watches.openSuggestions(viewer).keys,
+    ): List<OpenTitle> {
+        val titleIds = groupLists.titles(group.ref.id, KIND).map { it.titleId }
+        val others = visibility.visibleOwners(viewer, ContentKind.MOVIES, group.ref.id) - viewer
+        val read = opinions.read(titleIds, others + viewer, membersOnly = group.member).ops
+        return titleIds.map { id ->
+            val ops = read[id].orEmpty()
+            val mine = ops.firstOrNull { it.u == viewer }
+            val theirs = ops.filter { it.u != viewer }
+            OpenTitle(
+                titleId = id,
+                mine = mine?.a ?: Answer.NONE,
+                wantToSee = mine?.w == true,
+                hasScore = mine?.s != null,
+                noScoreOk = mine?.noScoreOk == true,
+                seenBy = theirs.count { it.a == Answer.YES },
+                groupAverage = Scores.average(ops.mapNotNull { it.s })?.value,
+                suggested = id in suggested,
+            )
+        }
+    }
+
+    private fun build(
+        group: ViewedGroup,
+        version: String,
+        lang: String,
+    ): FilmSnapshot {
+        val entries = groupLists.titles(group.ref.id, KIND)
+        val ids = entries.map { it.titleId }
+        val owners = visibility.sharedOwners(ContentKind.MOVIES, group.ref.id, group.member)
+        val read = opinions.read(ids, owners, membersOnly = group.member)
+        val meta = catalog.films(ids, lang).associateBy { it.id }
+        val rows =
+            entries.mapNotNull { entry ->
+                val film = meta[entry.titleId] ?: return@mapNotNull null
+                val ops = read.ops[film.id].orEmpty().map { it.copy(noScoreOk = null) }
+                val avg = Scores.average(ops.mapNotNull { it.s })
+                FilmRow(
+                    film.id,
+                    film.title,
+                    film.subtitle,
+                    film.year,
+                    film.poster,
+                    film.runtime,
+                    film.imdb,
+                    film.imdbVotes,
+                    film.mc,
+                    film.genres,
+                    film.providers,
+                    film.people,
+                    entry.addedAt.atZoneSameInstant(AMSTERDAM).toLocalDate(),
+                    entry.addedBy,
+                    avg?.value,
+                    avg?.n ?: 0,
+                    read.comments[film.id] ?: 0,
+                    ops,
+                )
+            }
+        return FilmSnapshot(
+            groupId = group.ref.id,
+            version = version,
+            members = users.refs(visibility.listedMembers(group.ref.id, group.member)),
+            people = catalog.personNames(rows.flatMap { it.people }.toSet()),
+            genres = catalog.genreNames(rows.flatMap { it.genres }.toSet(), lang),
+            providers = catalog.providers(rows.flatMap { it.providers }.toSet()),
+            rows = rows,
+        )
+    }
+
+    private companion object {
+        const val KIND = "movie"
+        const val CACHED = 32L
+        val AMSTERDAM: ZoneId = ZoneId.of("Europe/Amsterdam")
+    }
+}

@@ -1,6 +1,7 @@
 package nl.lijstr.groups.group
 
 import nl.lijstr.identity.GroupRef
+import nl.lijstr.platform.cache.ContentVersions
 import nl.lijstr.platform.db.eqCitext
 import nl.lijstr.platform.jooq.Tables.GROUP_MEMBER
 import nl.lijstr.platform.jooq.Tables.USER_GROUP
@@ -30,6 +31,7 @@ data class GroupChanges(
 @Repository
 class GroupRepository(
     private val db: DSLContext,
+    private val versions: ContentVersions,
 ) {
     fun findById(id: Long): GroupRow? =
         db
@@ -87,6 +89,7 @@ class GroupRepository(
                 .set(values)
                 .where(USER_GROUP.ID.eq(id))
                 .execute()
+            versions.bump(listOf(id))
         }
     }
 
@@ -112,6 +115,7 @@ class GroupRepository(
             .set(GROUP_MEMBER.USER_ID, userId)
             .onConflictDoNothing()
             .execute()
+        versions.bump(listOf(groupId))
     }
 
     fun removeMember(
@@ -119,6 +123,7 @@ class GroupRepository(
         userId: Long,
     ) {
         db.deleteFrom(GROUP_MEMBER).where(GROUP_MEMBER.GROUP_ID.eq(groupId), GROUP_MEMBER.USER_ID.eq(userId)).execute()
+        versions.bump(listOf(groupId))
     }
 
     fun groupsOf(userId: Long): List<GroupRow> =

@@ -171,6 +171,15 @@ class Watches(
         }
     }
 
+    /** Open "X denkt dat je 'm zag" suggestions: title id to who suggested it (null = a server). */
+    fun openSuggestions(userId: Long): Map<Long, Long?> =
+        db
+            .select(SEEN_SUGGESTION.TITLE_ID, SEEN_SUGGESTION.FROM_USER_ID)
+            .from(SEEN_SUGGESTION)
+            .where(SEEN_SUGGESTION.USER_ID.eq(userId), SEEN_SUGGESTION.RESOLVED.isNull)
+            .orderBy(SEEN_SUGGESTION.CREATED_AT)
+            .fetchMap(SEEN_SUGGESTION.TITLE_ID, SEEN_SUGGESTION.FROM_USER_ID)
+
     private fun suggest(
         userId: Long,
         titleId: Long,

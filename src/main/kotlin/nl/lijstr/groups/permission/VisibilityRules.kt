@@ -1,5 +1,6 @@
 package nl.lijstr.groups.permission
 
+import nl.lijstr.identity.GroupRef
 import nl.lijstr.identity.Permission
 import nl.lijstr.identity.UserFacts
 
@@ -10,6 +11,14 @@ enum class ContentKind(
     MOVIES(Permission.MOVIES),
     SHOWS(Permission.SHOWS),
 }
+
+/** A group as a viewer may open it. */
+data class ViewedGroup(
+    val ref: GroupRef,
+    val member: Boolean,
+    val moviesEnabled: Boolean,
+    val showsEnabled: Boolean,
+)
 
 /** What the rules need to know about a group. */
 data class GroupFacts(
