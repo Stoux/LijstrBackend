@@ -1,17 +1,23 @@
 package nl.lijstr.opinions.series
 
+import com.github.benmanes.caffeine.cache.Cache
+import com.github.benmanes.caffeine.cache.Caffeine
 import nl.lijstr.catalog.Catalog
 import nl.lijstr.catalog.EpisodeMeta
 import nl.lijstr.catalog.Lang
 import nl.lijstr.catalog.ShowCatalog
+import nl.lijstr.catalog.TitlesRefreshed
 import nl.lijstr.platform.jooq.Tables.EPISODE
 import nl.lijstr.platform.jooq.Tables.SEASON
 import nl.lijstr.watching.calculation.EpisodeRef
 import org.jooq.DSLContext
 import org.jooq.impl.DSL
+import org.springframework.context.event.EventListener
 import org.springframework.stereotype.Component
 import java.time.LocalDate
 import java.time.OffsetDateTime
+import java.util.Optional
+import kotlin.jvm.optionals.getOrNull
 
 data class ShowInfo(
     /** returning, ended or canceled; null when TMDB didn't say. */
@@ -60,31 +66,47 @@ class ShowCatalogReads(
     private val catalog: Catalog,
     private val shows: ShowCatalog,
 ) {
+    // Every series read needs these, several times per request; they only change on a catalog
+    // sync or order change, which announce the titles. Films are cached as "not a show" too.
+    private val infos: Cache<Long, Optional<ShowInfo>> = Caffeine.newBuilder().maximumSize(CACHED).build()
+    private val skeletonCache: Cache<Long, List<EpisodeRef>> = Caffeine.newBuilder().maximumSize(CACHED).build()
+    private val backdrops: Cache<Long, Optional<String>> = Caffeine.newBuilder().maximumSize(CACHED).build()
+
+    @EventListener
+    fun on(event: TitlesRefreshed) {
+        infos.invalidateAll(event.titleIds)
+        skeletonCache.invalidateAll(event.titleIds)
+        backdrops.invalidateAll(event.titleIds)
+    }
+
     /** Shows only: other ids are left out. */
     fun info(titleIds: Collection<Long>): Map<Long, ShowInfo> =
-        if (titleIds.isEmpty()) {
-            emptyMap()
-        } else {
-            catalog
-                .listMeta(titleIds, Lang.EN)
-                .titles
-                .mapNotNull { (id, meta) ->
-                    meta.show?.let {
-                        id to
+        infos
+            .getAll(titleIds.toSet()) { missing ->
+                val metas = catalog.listMeta(missing, Lang.EN).titles
+                missing.associateWith { id ->
+                    Optional.ofNullable(
+                        metas[id]?.show?.let {
                             ShowInfo(it.status, it.status != "ended" && it.status != "canceled", it.anthology, it.order)
-                    }
-                }.toMap()
-        }
+                        },
+                    )
+                }
+            }.mapNotNull { (id, info) -> info.getOrNull()?.let { id to it } }
+            .toMap()
 
-    /** Every show's episodes in effective order, without text: what progress needs. */
+    /** Every show's episodes in effective order, without text: what progress needs. Films are left out. */
     fun skeletons(titleIds: Collection<Long>): Map<Long, List<EpisodeRef>> =
-        if (titleIds.isEmpty()) {
-            emptyMap()
-        } else {
-            shows.episodeSkeletons(titleIds).mapValues { (_, eps) ->
-                eps.map { EpisodeRef(it.id, it.s, it.e, it.airDate) }
-            }
-        }
+        skeletonCache
+            .getAll(titleIds.toSet()) { missing ->
+                val found = shows.episodeSkeletons(missing)
+                missing.associateWith { id -> found[id].orEmpty().map { EpisodeRef(it.id, it.s, it.e, it.airDate) } }
+            }.filterValues { it.isNotEmpty() }
+
+    /** The title's backdrop (title page meta only), for the few cards that show one. */
+    fun backdrop(
+        titleId: Long,
+        lang: Lang,
+    ): String? = backdrops.get(titleId) { Optional.ofNullable(catalog.detail(it, lang)?.backdrop) }.getOrNull()
 
     /** Season id to (title, season number); effective season n is the stored season numbered n. */
     fun seasonNumbers(titleIds: Collection<Long>): Map<Long, Pair<Long, Int>> =
@@ -144,4 +166,8 @@ class ShowCatalogReads(
             imdb?.toDouble(),
             imdbVotes,
         )
+
+    private companion object {
+        const val CACHED = 20_000L
+    }
 }

@@ -16,6 +16,7 @@ import nl.lijstr.opinions.langFor
 import nl.lijstr.opinions.series.SeriesLists
 import nl.lijstr.opinions.series.SeriesOp
 import nl.lijstr.opinions.series.SeriesSchedule
+import nl.lijstr.opinions.series.ShowCatalogReads
 import nl.lijstr.platform.error.ApiException
 import nl.lijstr.platform.error.ErrorCode
 import nl.lijstr.watching.calculation.ShowStatus
@@ -60,6 +61,7 @@ class ProfileShows(
     private val currentUsers: CurrentUsers,
     private val users: UserDirectory,
     private val profiles: ProfileSupport,
+    private val shows: ShowCatalogReads,
     private val groupLists: GroupLists,
     private val catalog: Catalog,
     private val lists: SeriesLists,
@@ -74,10 +76,11 @@ class ProfileShows(
         val access = profiles.access(viewer, username, ContentKind.SHOWS)
         val onLists = access.shared.flatMap { g -> groupLists.titles(g.id).map { it.titleId } }.toSet()
         // Tracked shows are on the group Series lists too, so they show here for everyone who may look.
-        val ids = schedule.candidates(access.owner) + onLists
+        // Group lists are mostly films: keep the shows before asking for list meta.
+        val ids = shows.skeletons(schedule.candidates(access.owner) + onLists).keys
         val meta =
             catalog
-                .listMeta(ids.toSet(), users.langFor(viewer))
+                .listMeta(ids, users.langFor(viewer))
                 .titles
                 .filterValues { it.kind == TitleKind.SHOW }
         val ops = lists.ops(listOf(access.owner), meta.keys, access.member).mapValues { it.value.single() }

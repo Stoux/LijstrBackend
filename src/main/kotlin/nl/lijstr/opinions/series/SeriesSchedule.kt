@@ -268,8 +268,7 @@ class SeriesSchedule(
         withBackdrop: Boolean = false,
     ): Map<Long, ShowCard> =
         catalog.listMeta(ids.toSet(), lang).titles.mapValues { (id, m) ->
-            // Only the title page meta has backdrops; Up next is a handful of shows.
-            val backdrop = if (withBackdrop) catalog.detail(id, lang)?.backdrop else null
+            val backdrop = if (withBackdrop) shows.backdrop(id, lang) else null
             ShowCard(m.id, m.title, m.subtitle, m.poster, backdrop)
         }
 
