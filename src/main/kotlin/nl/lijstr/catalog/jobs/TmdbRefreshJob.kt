@@ -34,15 +34,15 @@ class TmdbRefreshJob(
         val changedRows = changedTitles(changed, now)
         val dueRows = dueTitles(now, maxTitles)
         val todo = (changedRows + dueRows).distinctBy { it.id }.take(maxTitles)
-        var gone = 0
-        todo.forEach { t ->
-            val stored =
+        val stored =
+            todo.mapNotNull { t ->
                 when (t.kind) {
                     TitleKind.MOVIE -> sync.syncMovie(t.tmdbId)
                     TitleKind.SHOW -> sync.syncShow(t.tmdbId)
                 }
-            if (stored == null) gone++
-        }
+            }
+        sync.announce(stored.toSet())
+        val gone = todo.size - stored.size
         return mapOf(
             "changed" to changedRows.size,
             "due" to dueRows.size,

@@ -63,28 +63,21 @@ class MdbListJob(
                 }
         var looked = 0
         var changed = 0
+        val touched = mutableSetOf<Long>()
         try {
             titles.groupBy { it.kind }.forEach { (kind, group) ->
+                val mdbKind = if (kind == TitleKind.MOVIE) MdbListKind.MOVIE else MdbListKind.SHOW
                 group.chunked(MdbListClient.BATCH_SIZE).forEach { chunk ->
-                    val scores =
-                        mdblist.scores(
-                            if (kind ==
-                                TitleKind.MOVIE
-                            ) {
-                                MdbListKind.MOVIE
-                            } else {
-                                MdbListKind.SHOW
-                            },
-                            chunk.map { it.tmdbId },
-                        )
+                    val scores = mdblist.scores(mdbKind, chunk.map { it.tmdbId })
                     changed += store(chunk, scores.associateBy { it.tmdbId }, now)
                     looked += chunk.size
-                    events.publishEvent(TitlesRefreshed(chunk.map { it.id }.toSet()))
+                    touched += chunk.map { it.id }
                 }
             }
         } catch (_: MdbListQuotaException) {
             // Out of budget for today; tomorrow continues where this stopped.
         }
+        if (touched.isNotEmpty()) events.publishEvent(TitlesRefreshed(touched))
         return mapOf("looked" to looked, "changed" to changed, "due" to titles.size)
     }
 

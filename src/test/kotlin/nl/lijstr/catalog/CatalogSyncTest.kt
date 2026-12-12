@@ -64,7 +64,11 @@ class CatalogSyncTest(
     fun `stores a movie under the preferred id and keeps it on refresh`() {
         val id = assertNotNull(sync.syncMovie(406, preferredId = 1406))
         assertEquals(1406L, id)
-        assertEquals(listOf<Any>(TitlesRefreshed(setOf(id))), events)
+        // Syncs don't announce themselves; the caller batches.
+        assertEquals(emptyList(), events)
+        sync.announce(setOf(id, 2L))
+        sync.announce(emptySet())
+        assertEquals(listOf<Any>(TitlesRefreshed(setOf(id, 2L))), events)
         assertEquals(id, sync.syncMovie(406, preferredId = 9999))
 
         val title = dsl.selectFrom(TITLE).where(TITLE.ID.eq(id)).fetchSingle()
@@ -133,6 +137,8 @@ class CatalogSyncTest(
         assertEquals(show, sync.ensureTitle(TitleKind.SHOW, 95396))
         // Other tests in this class may have stored it already; either way TMDB is asked at most once.
         verify(atMost = 1) { tmdb.show(95396) }
+        // At most one event, and only for the call that pulled it in.
+        assertTrue(events.size <= 1)
         assertEquals(sync.ensureTitle(TitleKind.MOVIE, 406), sync.ensureTitle(TitleKind.MOVIE, 406))
         val error = assertThrows<ApiException> { sync.ensureTitle(TitleKind.MOVIE, 1) }
         assertEquals(ErrorCode.NOT_FOUND, error.errorCode)

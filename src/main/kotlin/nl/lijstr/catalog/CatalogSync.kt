@@ -42,7 +42,7 @@ class CatalogSync(
         val movie = tmdb.movie(tmdbId) ?: return null
         val snapshot = TmdbMapper.movie(movie, today())
         ensureGenres(snapshot.genres)
-        return store.upsert(snapshot, preferredId).also(::refreshed)
+        return store.upsert(snapshot, preferredId)
     }
 
     /**
@@ -52,13 +52,24 @@ class CatalogSync(
     fun ensureTitle(
         kind: TitleKind,
         tmdbId: Long,
-    ): Long =
-        store.find(kind, tmdbId)
-            ?: when (kind) {
+    ): Long {
+        store.find(kind, tmdbId)?.let { return it }
+        val id =
+            when (kind) {
                 TitleKind.MOVIE -> syncMovie(tmdbId)
                 TitleKind.SHOW -> syncShow(tmdbId)
-            }
-            ?: throw ApiException(ErrorCode.NOT_FOUND)
+            } ?: throw ApiException(ErrorCode.NOT_FOUND)
+        announce(setOf(id))
+        return id
+    }
+
+    /**
+     * One [TitlesRefreshed] for a whole run: the sync methods don't publish themselves, so a job or
+     * the importer calls this once with everything it touched.
+     */
+    fun announce(titleIds: Set<Long>) {
+        if (titleIds.isNotEmpty()) events.publishEvent(TitlesRefreshed(titleIds))
+    }
 
     /** The old Lijstr Dutch title, used only when TMDB has no Dutch title. */
     fun fallbackDutchTitle(
@@ -71,7 +82,7 @@ class CatalogSync(
         val show = tmdb.show(tmdbId) ?: return null
         val snapshot = TmdbMapper.show(show, today())
         ensureGenres(snapshot.genres)
-        return store.upsert(snapshot).also(::refreshed)
+        return store.upsert(snapshot)
     }
 
     /** Full seasons and episodes of a show already in the catalog. */
@@ -82,10 +93,7 @@ class CatalogSync(
     ) {
         val seasons = tmdb.seasons(tmdbId, seasonNumbers)
         store.upsertEpisodes(titleId, TmdbMapper.episodes(seasons))
-        refreshed(titleId)
     }
-
-    private fun refreshed(titleId: Long) = events.publishEvent(TitlesRefreshed(setOf(titleId)))
 
     /** TMDB search hits for the unmatched list: id, title and year. */
     fun movieCandidates(
