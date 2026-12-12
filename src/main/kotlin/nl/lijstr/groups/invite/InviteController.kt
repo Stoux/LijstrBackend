@@ -18,6 +18,8 @@ import nl.lijstr.identity.Permission
 import nl.lijstr.identity.USERNAME_PATTERN
 import nl.lijstr.identity.UserDirectory
 import nl.lijstr.identity.UserRef
+import nl.lijstr.platform.error.ApiException
+import nl.lijstr.platform.error.ErrorCode
 import org.springframework.http.HttpStatus
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
@@ -83,11 +85,31 @@ class InviteController(
         )
 
     @PostMapping("/invites/{token}/accept-existing")
-    @Operation(operationId = "acceptInviteExisting", summary = "Use an invite with the account you're logged in with")
+    @Operation(
+        operationId = "acceptInviteExisting",
+        summary =
+            "Use an invite with an existing account: the one you're logged in with, or (logged out) " +
+                "the one matching login + password, which also brings back a deactivated account",
+    )
     fun acceptExisting(
         @PathVariable token: String,
-    ): Me = invites.acceptExisting(token, currentUsers.require().id)
+        @RequestBody(required = false) body: AcceptExistingRequest?,
+        request: HttpServletRequest,
+        response: HttpServletResponse,
+    ): Me {
+        currentUsers.current()?.let { return invites.acceptExisting(token, it.id) }
+        val login = body?.login?.takeIf { it.isNotBlank() }
+        val password = body?.password?.takeIf { it.isNotBlank() }
+        if (login == null || password == null) throw ApiException(ErrorCode.UNAUTHENTICATED)
+        return invites.acceptWithPassword(token, login, password, request, response)
+    }
 }
+
+/** Only when logged out; ignored with a session. */
+data class AcceptExistingRequest(
+    val login: String? = null,
+    val password: String? = null,
+)
 
 data class Invite(
     val id: Long,

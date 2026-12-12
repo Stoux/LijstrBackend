@@ -8,6 +8,7 @@ import nl.lijstr.identity.account.PasswordPolicy
 import nl.lijstr.identity.account.UserRepository
 import nl.lijstr.identity.auth.AttemptKind
 import nl.lijstr.identity.auth.LoginAttempts
+import nl.lijstr.identity.auth.PasswordCheck
 import nl.lijstr.identity.auth.SessionLogin
 import nl.lijstr.platform.error.ApiException
 import nl.lijstr.platform.error.ErrorCode
@@ -35,6 +36,7 @@ class Accounts(
     private val sessionLogin: SessionLogin,
     private val meService: MeService,
     private val attempts: LoginAttempts,
+    private val passwordCheck: PasswordCheck,
 ) {
     @Transactional
     fun create(request: AccountRequest): Long {
@@ -64,6 +66,19 @@ class Accounts(
     }
 
     fun me(userId: Long): Me = meService.me(userId)
+
+    /**
+     * Checks a password login (rate limited, recorded) without refusing deactivated accounts; the
+     * caller decides. Returns the user id.
+     */
+    fun verifyPassword(
+        login: String,
+        password: String,
+        ip: String,
+    ): Long = passwordCheck.verify(login, password, ip).id
+
+    /** Undoes a deactivation; the account's data never went anywhere. */
+    fun reactivate(userId: Long) = users.setDeactivated(userId, null)
 
     /** Rate limit for accepting invites, counted per IP over failed (invalid) attempts. */
     fun guardInviteAccept(ip: String) = attempts.checkInviteAccept(ip)

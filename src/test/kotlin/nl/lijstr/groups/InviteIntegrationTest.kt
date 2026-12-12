@@ -86,6 +86,30 @@ class InviteIntegrationTest : IntegrationTest() {
     }
 
     @Test
+    fun `a deactivated account comes back through an existing-account invite`() {
+        val admin = loggedIn(fixtures.admin())
+        val (groupId, slug) = fixtures.group()
+        val returning = fixtures.user(deactivated = true)
+        val invite = createInvite(admin, mapOf("groupId" to groupId, "forExistingUser" to true))
+        val path = "/api/v1/invites/${tokenOf(invite)}/accept-existing"
+        assertEquals("account_deactivated", client().login(returning.username, returning.password).errorCode())
+
+        val wrong = client().post(path, mapOf("login" to returning.username, "password" to "fout-wachtwoord"))
+        assertEquals("invalid_credentials", wrong.errorCode())
+
+        val browser = client()
+        val accepted = browser.post(path, mapOf("login" to returning.email, "password" to returning.password))
+
+        assertEquals(200, accepted.status, accepted.toString())
+        assertEquals(returning.id, accepted.body["id"].asLong())
+        assertEquals(listOf(slug), accepted.body["groups"].values().map { it["slug"].asString() })
+        assertEquals(200, browser.get("/api/v1/me").status)
+        assertEquals(200, client().login(returning.username, returning.password).status)
+        val again = client().post(path, mapOf("login" to returning.username, "password" to returning.password))
+        assertEquals("used", again.body["reason"].asString())
+    }
+
+    @Test
     fun `accepting while logged out needs a login for existing accounts`() {
         val invite = createInvite(loggedIn(fixtures.admin()), emptyMap())
 

@@ -98,7 +98,7 @@ class InviteService(
     ): Me {
         val ip = request.remoteAddr
         accounts.guardInviteAccept(ip)
-        val invite = pendingForNewAccount(token, ip)
+        val invite = pendingRecorded(token, ip, newAccount = true)
         val userId =
             transactions.execute {
                 val id =
@@ -131,15 +131,41 @@ class InviteService(
         return accounts.me(userId)
     }
 
+    /**
+     * Logged out: proves the account with its password, then claims the invite. This is how
+     * deactivated people come back (import-mapping.md): the account is reactivated and logged in.
+     * The plain password login keeps refusing them.
+     */
+    fun acceptWithPassword(
+        token: String,
+        login: String,
+        password: String,
+        request: HttpServletRequest,
+        response: HttpServletResponse,
+    ): Me {
+        val ip = request.remoteAddr
+        accounts.guardInviteAccept(ip)
+        val invite = pendingRecorded(token, ip, newAccount = false)
+        val userId = accounts.verifyPassword(login, password, ip)
+        transactions.executeWithoutResult {
+            if (!invites.claim(invite.id, userId, now())) throw invalid("used")
+            accounts.reactivate(userId)
+            invite.groupId?.let { groups.addMember(it, userId) }
+        }
+        accounts.recordInviteAccept(ip, userId, success = true)
+        return accounts.logIn(userId, request, response)
+    }
+
     fun url(invite: InviteRow): String = properties.link("$INVITE_PATH/${invite.token}")
 
     /** Failures here count towards the per-IP limit: that's someone guessing tokens. */
-    private fun pendingForNewAccount(
+    private fun pendingRecorded(
         token: String,
         ip: String,
+        newAccount: Boolean,
     ): InviteRow =
         try {
-            pending(token).also { if (it.forExistingUser) throw invalid("existing_only") }
+            pending(token).also { if (newAccount && it.forExistingUser) throw invalid("existing_only") }
         } catch (e: ApiException) {
             accounts.recordInviteAccept(ip, null, success = false, reason = e.reason)
             throw e

@@ -176,6 +176,8 @@ class SecurityConfiguration {
                 HttpMethod.POST to "$WEBAUTHN/login",
                 HttpMethod.GET to "/api/v1/invites/{token}",
                 HttpMethod.POST to "/api/v1/invites/{token}/accept",
+                // Logged in, or logged out with login + password (reactivates a deactivated account).
+                HttpMethod.POST to "/api/v1/invites/{token}/accept-existing",
                 HttpMethod.GET to "/api/v1/groups/{slug}",
             )
 
