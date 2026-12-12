@@ -171,6 +171,25 @@ class Watches(
         }
     }
 
+    /** Dated title-level watches of [userIds] on [titleId], newest first, for the timeline. */
+    fun datedOn(
+        titleId: Long,
+        userIds: Collection<Long>,
+    ): List<Pair<Long, Watch>> {
+        val records =
+            db
+                .selectFrom(WATCH)
+                .where(
+                    WATCH.TITLE_ID.eq(titleId),
+                    WATCH.EPISODE_ID.isNull,
+                    WATCH.USER_ID.`in`(userIds),
+                    WATCH.WATCHED_AT.isNotNull,
+                ).orderBy(WATCH.WATCHED_AT.desc())
+                .fetch()
+        val with = withOf(records.map { it.id })
+        return records.map { it.userId to it.toWatch(with[it.id].orEmpty()) }
+    }
+
     /** Open "X denkt dat je 'm zag" suggestions: title id to who suggested it (null = a server). */
     fun openSuggestions(userId: Long): Map<Long, Long?> =
         db
