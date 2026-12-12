@@ -16,7 +16,6 @@ out/
 # Local config and secrets
 .env
 *.local.yaml
-application-local.yaml
 
 # Local DB dumps
 /lijstr.sql

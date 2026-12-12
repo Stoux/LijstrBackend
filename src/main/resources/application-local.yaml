@@ -1,0 +1,13 @@
+# Local dev against DBngin Postgres 18 (db lijstr_v3) and Mailpit.
+spring:
+  datasource:
+    url: ${LIJSTR_DB_URL:jdbc:postgresql://127.0.0.1:5432/lijstr_v3}
+    username: ${LIJSTR_DB_USER:postgres}
+    password: ${LIJSTR_DB_PASSWORD:}
+
+server:
+  address: 127.0.0.1
+
+management:
+  server:
+    address: 127.0.0.1

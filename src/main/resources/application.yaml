@@ -1,0 +1,80 @@
+spring:
+  application:
+    name: lijstr
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: ${LIJSTR_DB_URL:}
+    username: ${LIJSTR_DB_USER:}
+    password: ${LIJSTR_DB_PASSWORD:}
+  flyway:
+    locations: classpath:db/migration
+  jooq:
+    sql-dialect: postgres
+  mvc:
+    apiversion:
+      use:
+        path-segment: 1
+      supported: 1
+  web:
+    # Server messages are English fallbacks only; the frontend translates by code.
+    locale: en
+    locale-resolver: fixed
+
+server:
+  port: 8090
+  forward-headers-strategy: native
+  shutdown: graceful
+  servlet:
+    session:
+      cookie:
+        name: LIJSTR_SESSION
+        http-only: true
+        secure: true
+        same-site: lax
+
+management:
+  server:
+    port: 8091
+  endpoints:
+    web:
+      exposure:
+        include: health, info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  info:
+    build:
+      enabled: true
+
+springdoc:
+  api-docs:
+    path: /api/v1/openapi.json
+  paths-to-match: /api/**
+  default-produces-media-type: application/json
+  writer-with-order-by-keys: true
+
+logging:
+  level:
+    # The spec is public on purpose (the frontend generates its client from it).
+    org.springdoc.core.events.SpringDocAppInitializer: error
+
+sentry:
+  # Empty DSN disables Sentry.
+  dsn: ${SENTRY_DSN:}
+  send-default-pii: false
+  logging:
+    minimum-event-level: error
+
+---
+spring:
+  config:
+    activate:
+      on-profile: "!local"
+
+logging:
+  structured:
+    format:
+      console: ecs
