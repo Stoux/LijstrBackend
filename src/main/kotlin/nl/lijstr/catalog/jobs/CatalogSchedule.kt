@@ -1,5 +1,6 @@
 package nl.lijstr.catalog.jobs
 
+import nl.lijstr.platform.jobs.JobRuns
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty
 import org.springframework.context.annotation.Configuration
 import org.springframework.scheduling.annotation.Scheduled

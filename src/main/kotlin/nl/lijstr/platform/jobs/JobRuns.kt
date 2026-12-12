@@ -1,4 +1,4 @@
-package nl.lijstr.catalog.jobs
+package nl.lijstr.platform.jobs
 
 import nl.lijstr.platform.jooq.Tables.JOB_RUN
 import org.jooq.DSLContext
