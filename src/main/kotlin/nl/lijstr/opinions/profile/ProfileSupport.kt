@@ -7,6 +7,9 @@ import nl.lijstr.identity.GroupRef
 import nl.lijstr.identity.UserDirectory
 import nl.lijstr.identity.UserGroupsLookup
 import nl.lijstr.identity.UserRef
+import nl.lijstr.opinions.calculation.Match
+import nl.lijstr.opinions.calculation.TasteMatch
+import nl.lijstr.opinions.taste.Taste
 import nl.lijstr.platform.error.ApiException
 import nl.lijstr.platform.error.ErrorCode
 import nl.lijstr.platform.jooq.Tables.RATING
@@ -21,6 +24,8 @@ data class ProfileUser(
     val profilePublic: Boolean,
     /** Share of the group-listed films they answered; own profile and members only, films view only. */
     val filled: Int?,
+    /** "% eens met jou" on films; logged in and someone else only. */
+    val match: Match? = null,
 )
 
 data class ProfileReview(
@@ -44,6 +49,7 @@ class ProfileSupport(
     private val users: UserDirectory,
     private val groups: UserGroupsLookup,
     private val visibility: VisibilityService,
+    private val taste: Taste,
 ) {
     /** 404 for unknown people and for people the viewer can't see anywhere. */
     fun access(
@@ -63,10 +69,16 @@ class ProfileSupport(
         filled: Int?,
     ): ProfileUser {
         val facts = users.facts(listOf(access.owner)).getValue(access.owner)
+        val match =
+            access.viewer
+                ?.takeIf {
+                    it != access.owner
+                }?.let { TasteMatch.of(taste.filmScores(it), taste.filmScores(access.owner)) }
         return ProfileUser(
             users.refs(listOf(access.owner)).single(),
             facts.profilePublic,
             filled?.takeIf { access.member },
+            match,
         )
     }
 

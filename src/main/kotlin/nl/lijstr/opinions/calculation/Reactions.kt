@@ -1,0 +1,35 @@
+package nl.lijstr.opinions.calculation
+
+/** One emoji on a review, comment or episode: how many, and whether you're one of them. */
+data class Reaction(
+    val emoji: String,
+    val count: Int,
+    val mine: Boolean,
+)
+
+/** Reaction rows for display and the bits of comment text the server understands. */
+object Reactions {
+    private const val EMOJI_MAX = 16
+    private val MENTION = Regex("""(?<![\w@])@([A-Za-z0-9._-]{2,32})""")
+
+    /** The fixed row first in its own order, then free picks by count; only used emoji show. */
+    fun summarize(
+        rows: List<Pair<Long, String>>,
+        viewer: Long?,
+    ): List<Reaction> =
+        rows
+            .groupBy({ it.second }, { it.first })
+            .map { (emoji, users) -> Reaction(emoji, users.size, viewer != null && viewer in users) }
+            .sortedWith(compareBy<Reaction> { rank(it.emoji) }.thenByDescending { it.count }.thenBy { it.emoji })
+
+    private fun rank(emoji: String): Int =
+        SeasonScores.FIXED_REACTIONS.indexOf(emoji).takeIf { it >= 0 } ?: Int.MAX_VALUE
+
+    /** One emoji (or a short ZWJ sequence): no letters or digits. */
+    fun isEmoji(text: String): Boolean =
+        text.isNotBlank() && text.length <= EMOJI_MAX && text.none { it.isLetterOrDigit() }
+
+    /** `@username` tokens in a comment, lower-cased; an e-mail address isn't one. */
+    fun mentions(body: String): Set<String> =
+        MENTION.findAll(body).map { it.groupValues[1].trimEnd('.').lowercase() }.toSet()
+}

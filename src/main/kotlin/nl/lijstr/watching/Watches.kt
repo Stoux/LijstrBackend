@@ -8,6 +8,7 @@ import nl.lijstr.platform.jooq.Tables.WATCH_WITH
 import nl.lijstr.platform.jooq.tables.records.WatchRecord
 import org.jooq.DSLContext
 import org.jooq.impl.DSL
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Service
 import java.time.Clock
 import java.time.OffsetDateTime
@@ -48,6 +49,23 @@ data class NewWatch(
     val source: String = "manual",
 )
 
+/** "X denkt dat je 'm zag": someone logged a watch with you. */
+data class WatchedWith(
+    val suggestionId: Long,
+    val userId: Long,
+    val fromUserId: Long,
+    val titleId: Long,
+)
+
+/** An open "met jou gezien" suggestion and when the other person said you watched. */
+data class WithSuggestion(
+    val id: Long,
+    val titleId: Long,
+    val fromUserId: Long,
+    val at: OffsetDateTime?,
+    val precision: WatchPrecision,
+)
+
 /** Everything a user's watches on one title were at one moment, to put back on undo. */
 data class WatchSnapshot(
     val userId: Long,
@@ -63,6 +81,7 @@ data class WatchSnapshot(
 @Service
 class Watches(
     private val db: DSLContext,
+    private val events: ApplicationEventPublisher,
     private val clock: Clock,
 ) {
     fun list(
@@ -233,12 +252,59 @@ class Watches(
                 SEEN_SUGGESTION.RESOLVED.isNull,
             )
         if (open || exists(userId, titleId)) return
+        val id =
+            db
+                .insertInto(SEEN_SUGGESTION)
+                .set(SEEN_SUGGESTION.USER_ID, userId)
+                .set(SEEN_SUGGESTION.TITLE_ID, titleId)
+                .set(SEEN_SUGGESTION.FROM_USER_ID, fromUserId)
+                .set(SEEN_SUGGESTION.REASON, reason)
+                .returning(SEEN_SUGGESTION.ID)
+                .fetchOne()
+                ?.id ?: return
+        events.publishEvent(WatchedWith(id, userId, fromUserId, titleId))
+    }
+
+    /** An open "met jou gezien" suggestion of [userId], with the watch it came from. */
+    fun withSuggestion(
+        userId: Long,
+        id: Long,
+    ): WithSuggestion? {
+        val suggestion =
+            db
+                .selectFrom(SEEN_SUGGESTION)
+                .where(
+                    SEEN_SUGGESTION.ID.eq(id),
+                    SEEN_SUGGESTION.USER_ID.eq(userId),
+                    SEEN_SUGGESTION.REASON.`in`(WATCHED_WITH, MOVIE_NIGHT),
+                    SEEN_SUGGESTION.RESOLVED.isNull,
+                ).fetchOne() ?: return null
+        val source =
+            db
+                .select(WATCH.WATCHED_AT, WATCH.PRECISION)
+                .from(WATCH)
+                .join(WATCH_WITH)
+                .on(WATCH_WITH.WATCH_ID.eq(WATCH.ID))
+                .where(
+                    WATCH.USER_ID.eq(suggestion.fromUserId),
+                    WATCH.TITLE_ID.eq(suggestion.titleId),
+                    WATCH_WITH.USER_ID.eq(userId),
+                ).orderBy(WATCH.CREATED_AT.desc())
+                .limit(1)
+                .fetchOne()
+        val precision = source?.value2()?.let(WatchPrecision::of) ?: WatchPrecision.NONE
+        return WithSuggestion(suggestion.id, suggestion.titleId, suggestion.fromUserId, source?.value1(), precision)
+    }
+
+    fun resolveSuggestion(
+        id: Long,
+        confirmed: Boolean,
+    ) {
         db
-            .insertInto(SEEN_SUGGESTION)
-            .set(SEEN_SUGGESTION.USER_ID, userId)
-            .set(SEEN_SUGGESTION.TITLE_ID, titleId)
-            .set(SEEN_SUGGESTION.FROM_USER_ID, fromUserId)
-            .set(SEEN_SUGGESTION.REASON, reason)
+            .update(SEEN_SUGGESTION)
+            .set(SEEN_SUGGESTION.RESOLVED, if (confirmed) "confirmed" else "dismissed")
+            .set(SEEN_SUGGESTION.RESOLVED_AT, OffsetDateTime.now(clock))
+            .where(SEEN_SUGGESTION.ID.eq(id))
             .execute()
     }
 

@@ -1,0 +1,166 @@
+package nl.lijstr.social.feed
+
+import com.fasterxml.jackson.annotation.JsonInclude
+import io.swagger.v3.oas.annotations.Operation
+import io.swagger.v3.oas.annotations.Parameter
+import io.swagger.v3.oas.annotations.tags.Tag
+import nl.lijstr.catalog.Lang
+import nl.lijstr.groups.permission.ViewedGroup
+import nl.lijstr.groups.permission.VisibilityService
+import nl.lijstr.identity.CurrentUsers
+import nl.lijstr.identity.UserDirectory
+import nl.lijstr.identity.UserRef
+import nl.lijstr.platform.error.ApiException
+import nl.lijstr.platform.error.ErrorCode
+import nl.lijstr.social.calculation.Bundling
+import org.springframework.stereotype.Service
+import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.RequestParam
+import org.springframework.web.bind.annotation.RestController
+import java.time.Clock
+import java.time.Duration
+import java.time.OffsetDateTime
+
+@JsonInclude(JsonInclude.Include.NON_NULL)
+data class FeedPage(
+    val items: List<FeedItem>,
+    /** Pass as `before` for the next page; absent at the end. */
+    val next: String?,
+)
+
+@JsonInclude(JsonInclude.Include.NON_NULL)
+data class FeedWeek(
+    val ratings: Int,
+    val episodes: Int,
+    val comments: Int,
+    val busiest: UserRef?,
+)
+
+data class WatchingNow(
+    val show: TitleCard,
+    val people: List<UserRef>,
+)
+
+data class FeedSummary(
+    /** Per filter chip, over the last week. */
+    val counts: Map<String, Int>,
+    val week: FeedWeek,
+    val watching: List<WatchingNow>,
+    val mostReactions: List<FeedItem>,
+)
+
+@Service
+class Feed(
+    private val rows: FeedRows,
+    private val items: FeedItems,
+    private val users: UserDirectory,
+    private val clock: Clock,
+) {
+    fun page(
+        viewer: Long,
+        group: ViewedGroup,
+        types: List<String>?,
+        before: Cursor?,
+        limit: Int,
+    ): FeedPage {
+        val visible = rows.read(viewer, group, FeedRows.kinds(types), before to null, limit, lang(viewer))
+        return FeedPage(items.of(viewer, visible), visible.last?.toString())
+    }
+
+    fun summary(
+        viewer: Long,
+        group: ViewedGroup,
+    ): FeedSummary {
+        val since = OffsetDateTime.now(clock).minus(WEEK)
+        val visible = rows.read(viewer, group, FeedRows.kinds(null), null to since, SUMMARY_MAX, lang(viewer))
+        val week = visible.rows
+        val counts = week.groupingBy { FeedRows.typeOf(it.kind) ?: it.kind }.eachCount()
+        val refs = users.refs(week.map { it.actorId }.toSet()).associateBy { it.id }
+        val watching =
+            week
+                .filter { it.kind == Bundling.EPISODE }
+                .groupBy { it.titleId }
+                .mapNotNull { (title, run) ->
+                    val meta = title?.let(visible.titles::get) ?: return@mapNotNull null
+                    WatchingNow(FeedItems.card(meta), run.map { it.actorId }.distinct().mapNotNull(refs::get))
+                }.sortedByDescending { it.people.size }
+                .take(WATCHING_MAX)
+        val reacted = week.filter { it.ratingId != null || it.commentId != null }
+        val most =
+            items
+                .of(viewer, visible.copy(rows = reacted))
+                .filter { item -> item.reactions.isNotEmpty() }
+                .sortedByDescending { item -> item.reactions.sumOf { it.count } }
+                .take(MOST_MAX)
+        return FeedSummary(
+            counts,
+            FeedWeek(
+                ratings = (counts["ratings"] ?: 0) + (counts["reviews"] ?: 0),
+                episodes = counts["episodes"] ?: 0,
+                comments = counts["comments"] ?: 0,
+                busiest =
+                    week
+                        .groupingBy { it.actorId }
+                        .eachCount()
+                        .maxByOrNull { it.value }
+                        ?.key
+                        ?.let(refs::get),
+            ),
+            watching,
+            most,
+        )
+    }
+
+    private fun lang(viewer: Long) = Lang.of(users.uiLang(viewer))
+
+    private companion object {
+        val WEEK: Duration = Duration.ofDays(7)
+        const val SUMMARY_MAX = 2_000
+        const val WATCHING_MAX = 6
+        const val MOST_MAX = 3
+    }
+}
+
+@RestController
+@Tag(name = "social")
+class FeedController(
+    private val feed: Feed,
+    private val visibility: VisibilityService,
+    private val currentUsers: CurrentUsers,
+) {
+    @GetMapping("/feed")
+    @Operation(operationId = "feed", summary = "A group's activity, newest first, bundled")
+    fun feed(
+        @RequestParam group: String,
+        @Parameter(description = "`next` of the page before") @RequestParam(required = false) before: String?,
+        @Parameter(
+            description = "Filter chips: ratings, reviews, watching, episodes, comments, wish, added, lists, members",
+        )
+        @RequestParam(required = false)
+        types: List<String>?,
+        @RequestParam(defaultValue = "40") limit: Int,
+    ): FeedPage {
+        val viewer = currentUsers.require().id
+        return feed.page(viewer, member(viewer, group), types, Cursor.parse(before), limit.coerceIn(1, LIMIT_MAX))
+    }
+
+    @GetMapping("/feed/summary")
+    @Operation(operationId = "feedSummary", summary = "The feed's side panel: this week in the group")
+    fun summary(
+        @RequestParam group: String,
+    ): FeedSummary {
+        val viewer = currentUsers.require().id
+        return feed.summary(viewer, member(viewer, group))
+    }
+
+    /** The feed is for members only. */
+    private fun member(
+        viewer: Long,
+        slug: String,
+    ): ViewedGroup =
+        visibility.visibleGroup(viewer, slug)?.takeIf { it.member } ?: throw ApiException(ErrorCode.NOT_FOUND)
+
+    private companion object {
+        const val LIMIT_MAX = 100
+    }
+}

@@ -6,6 +6,7 @@ import nl.lijstr.platform.cache.ContentVersions
 import nl.lijstr.platform.jooq.Tables.GROUP_TITLE
 import org.jooq.DSLContext
 import org.jooq.impl.DSL
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Service
 import java.time.OffsetDateTime
 
@@ -21,6 +22,7 @@ class GroupLists(
     private val db: DSLContext,
     private val groups: GroupRepository,
     private val versions: ContentVersions,
+    private val events: ApplicationEventPublisher,
 ) {
     /** Films and shows alike; callers split them on the catalog's kind. */
     fun titles(groupId: Long): List<GroupTitle> =
@@ -80,7 +82,10 @@ class GroupLists(
                 .set(GROUP_TITLE.ADDED_BY, by)
                 .onConflictDoNothing()
                 .execute() > 0
-        if (added) versions.bump(listOf(groupId))
+        if (added) {
+            versions.bump(listOf(groupId))
+            events.publishEvent(GroupTitleAdded(groupId, titleId, by))
+        }
         return added
     }
 

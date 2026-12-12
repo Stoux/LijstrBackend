@@ -230,6 +230,15 @@ class EpisodeWatches(
             .orderBy(DSL.max(WATCH.CREATED_AT).desc())
             .fetch(WATCH.TITLE_ID)
 
+    /** Everyone who watched an episode of something: user to shows. */
+    fun watchers(): Map<Long, Set<Long>> =
+        db
+            .selectDistinct(WATCH.USER_ID, WATCH.TITLE_ID)
+            .from(WATCH)
+            .where(WATCH.EPISODE_ID.isNotNull)
+            .fetchGroups(WATCH.USER_ID, WATCH.TITLE_ID)
+            .mapValues { it.value.toSet() }
+
     /** Shows any of [userIds] watched an episode of. */
     fun showsOf(userIds: Collection<Long>): Set<Long> =
         if (userIds.isEmpty()) {

@@ -24,6 +24,12 @@ data class OpinionRows(
     val ratings: List<RatingRecord>,
 )
 
+/** The version a save ended up in; [fresh] = a new one rather than an edit in place. */
+data class SavedRating(
+    val record: RatingRecord,
+    val fresh: Boolean,
+)
+
 /** `title_state` + `rating` rows; [seasonId] null = the title itself, else a season of a show. */
 @Repository
 class OpinionStore(
@@ -72,34 +78,38 @@ class OpinionStore(
         input: RatingInput,
         now: OffsetDateTime,
         seasonId: Long? = null,
-    ) {
+    ): SavedRating {
         latest(userId, titleId, seasonId)?.let {
             it.latest = false
             it.supersededAt = now
             it.store()
         }
-        db.newRecord(RATING).apply {
-            this.userId = userId
-            this.titleId = titleId
-            this.seasonId = seasonId
-            apply(input)
-            latest = true
-            createdAt = now
-            store()
-        }
+        val record =
+            db.newRecord(RATING).apply {
+                this.userId = userId
+                this.titleId = titleId
+                this.seasonId = seasonId
+                apply(input)
+                latest = true
+                createdAt = now
+                store()
+            }
+        return SavedRating(record, fresh = true)
     }
 
-    /** Fixes the current version in place (same viewing); creates one when there's none. */
+    /** Fixes the current version in place (same viewing, marked "bewerkt"); creates one when there's none. */
     fun editLatest(
         userId: Long,
         titleId: Long,
         input: RatingInput,
         now: OffsetDateTime,
         seasonId: Long? = null,
-    ) {
+    ): SavedRating {
         val latest = latest(userId, titleId, seasonId) ?: return newVersion(userId, titleId, input, now, seasonId)
         latest.apply(input)
+        latest.editedAt = now
         latest.store()
+        return SavedRating(latest, fresh = false)
     }
 
     fun deleteLatest(
