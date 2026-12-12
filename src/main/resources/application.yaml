@@ -21,18 +21,26 @@ spring:
     # Server messages are English fallbacks only; the frontend translates by code.
     locale: en
     locale-resolver: fixed
+  session:
+    # Without remember-me; remember-me sessions get 90 days (SessionLogin). Cookie: SecurityConfiguration.
+    timeout: 24h
+    jdbc:
+      initialize-schema: never
+  mail:
+    # Only used without POSTMARK_TOKEN: Mailpit locally.
+    host: ${LIJSTR_SMTP_HOST:127.0.0.1}
+    port: ${LIJSTR_SMTP_PORT:1025}
 
 server:
   port: 8090
   forward-headers-strategy: native
   shutdown: graceful
-  servlet:
-    session:
-      cookie:
-        name: LIJSTR_SESSION
-        http-only: true
-        secure: true
-        same-site: lax
+
+lijstr:
+  public-url: ${LIJSTR_PUBLIC_URL:http://127.0.0.1:8088}
+  mail:
+    from: ${LIJSTR_MAIL_FROM:Lijstr <noreply@lijstr.nl>}
+    postmark-token: ${POSTMARK_TOKEN:}
 
 management:
   server:

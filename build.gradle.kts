@@ -76,6 +76,7 @@ dependencies {
     testImplementation(libs.testcontainers.junit)
     testImplementation(libs.kotlin.test.junit5)
     testImplementation(libs.mockk)
+    testImplementation(libs.webauthn4j.test)
     testRuntimeOnly(libs.junit.launcher)
 }
 
@@ -127,6 +128,7 @@ ktlint {
 
 detekt {
     buildUponDefaultConfig = true
+    config.setFrom(files("config/detekt/detekt.yml"))
 }
 
 val koverExcludes =

@@ -2,11 +2,9 @@ package nl.lijstr.platform.web
 
 import nl.lijstr.TestcontainersConfiguration
 import org.junit.jupiter.api.Test
-import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.annotation.Import
-import org.springframework.core.env.Environment
 import org.springframework.http.MediaType
 import tools.jackson.databind.json.JsonMapper
 import java.net.URI
@@ -27,7 +25,6 @@ import kotlin.test.assertTrue
 class ApiSmokeTest(
     @Value("\${local.server.port}") private val port: Int,
     @Value("\${local.management.port}") private val managementPort: Int,
-    @Autowired private val environment: Environment,
 ) {
     private val http = HttpClient.newHttpClient()
     private val json = JsonMapper.builder().build()
@@ -82,11 +79,6 @@ class ApiSmokeTest(
         assertEquals(200, response.statusCode())
         assertEquals("UP", json.readTree(response.body())["status"].asString())
         assertEquals(200, get(managementPort, "/actuator/info").statusCode())
-    }
-
-    @Test
-    fun `session cookie uses the contract name`() {
-        assertEquals("LIJSTR_SESSION", environment.getProperty("server.servlet.session.cookie.name"))
     }
 
     private fun get(

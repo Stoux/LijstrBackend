@@ -15,6 +15,9 @@ class ApiProblemDetail(
     @get:Schema(description = "Only present when errorCode is validation_failed")
     val fieldErrors: List<ApiFieldError>? = null,
     status: HttpStatusCode = errorCode.status,
+    @get:JsonInclude(JsonInclude.Include.NON_NULL)
+    @get:Schema(description = "Refines errorCode, e.g. invite_invalid: unknown, used, revoked, expired")
+    val reason: String? = null,
 ) : ProblemDetail(status.value()) {
     init {
         type = errorCode.type

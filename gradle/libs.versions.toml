@@ -48,6 +48,8 @@ testcontainers-postgresql = { module = "org.testcontainers:testcontainers-postgr
 testcontainers-junit = { module = "org.testcontainers:testcontainers-junit-jupiter" }
 kotlin-test-junit5 = { module = "org.jetbrains.kotlin:kotlin-test-junit5" }
 mockk = { module = "io.mockk:mockk", version.ref = "mockk" }
+# Same version as the webauthn4j-core Spring Security pulls in; virtual authenticator for passkey tests.
+webauthn4j-test = { module = "com.webauthn4j:webauthn4j-test", version = "0.31.11.RELEASE" }
 junit-launcher = { module = "org.junit.platform:junit-platform-launcher" }
 
 # buildSrc (jOOQ codegen against a Testcontainers Postgres)
