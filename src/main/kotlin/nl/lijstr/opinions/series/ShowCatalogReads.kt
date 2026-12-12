@@ -7,11 +7,7 @@ import nl.lijstr.catalog.EpisodeMeta
 import nl.lijstr.catalog.Lang
 import nl.lijstr.catalog.ShowCatalog
 import nl.lijstr.catalog.TitlesRefreshed
-import nl.lijstr.platform.jooq.Tables.EPISODE
-import nl.lijstr.platform.jooq.Tables.SEASON
 import nl.lijstr.watching.calculation.EpisodeRef
-import org.jooq.DSLContext
-import org.jooq.impl.DSL
 import org.springframework.context.event.EventListener
 import org.springframework.stereotype.Component
 import java.time.LocalDate
@@ -55,14 +51,9 @@ data class EpisodeRow(
     fun ref() = EpisodeRef(id, season, number, airDate)
 }
 
-/**
- * Seasons and episodes for series in each show's effective order, from the catalog's
- * [ShowCatalog]. The two id lookups its API doesn't offer yet (an episode's show, season ids by
- * number) are read here directly.
- */
+/** Seasons and episodes for series in each show's effective order, from the catalog's [ShowCatalog]. */
 @Component
 class ShowCatalogReads(
-    private val db: DSLContext,
     private val catalog: Catalog,
     private val shows: ShowCatalog,
 ) {
@@ -70,13 +61,11 @@ class ShowCatalogReads(
     // sync or order change, which announce the titles. Films are cached as "not a show" too.
     private val infos: Cache<Long, Optional<ShowInfo>> = Caffeine.newBuilder().maximumSize(CACHED).build()
     private val skeletonCache: Cache<Long, List<EpisodeRef>> = Caffeine.newBuilder().maximumSize(CACHED).build()
-    private val backdrops: Cache<Long, Optional<String>> = Caffeine.newBuilder().maximumSize(CACHED).build()
 
     @EventListener
     fun on(event: TitlesRefreshed) {
         infos.invalidateAll(event.titleIds)
         skeletonCache.invalidateAll(event.titleIds)
-        backdrops.invalidateAll(event.titleIds)
     }
 
     /** Shows only: other ids are left out. */
@@ -102,22 +91,15 @@ class ShowCatalogReads(
                 missing.associateWith { id -> found[id].orEmpty().map { EpisodeRef(it.id, it.s, it.e, it.airDate) } }
             }.filterValues { it.isNotEmpty() }
 
-    /** The title's backdrop (title page meta only), for the few cards that show one. */
-    fun backdrop(
-        titleId: Long,
-        lang: Lang,
-    ): String? = backdrops.get(titleId) { Optional.ofNullable(catalog.detail(it, lang)?.backdrop) }.getOrNull()
-
     /** Season id to (title, season number); effective season n is the stored season numbered n. */
     fun seasonNumbers(titleIds: Collection<Long>): Map<Long, Pair<Long, Int>> =
         if (titleIds.isEmpty()) {
             emptyMap()
         } else {
-            db
-                .select(SEASON.ID, SEASON.TITLE_ID, SEASON.NUMBER)
-                .from(SEASON)
-                .where(SEASON.TITLE_ID.eq(DSL.any(*titleIds.toTypedArray())))
-                .fetchMap({ it.value1() }, { it.value2() to it.value3().toInt() })
+            shows
+                .seasonIds(titleIds)
+                .flatMap { (titleId, seasons) -> seasons.map { (number, id) -> id to (titleId to number) } }
+                .toMap()
         }
 
     fun seasons(
@@ -141,15 +123,13 @@ class ShowCatalogReads(
             .map { it.row(titleId) }
 
     /** Null for unknown ids and for episodes the show's episode group leaves out. */
-    fun episode(id: Long): EpisodeRow? {
-        val titleId =
-            db
-                .select(EPISODE.TITLE_ID)
-                .from(EPISODE)
-                .where(EPISODE.ID.eq(id))
-                .fetchOne(EPISODE.TITLE_ID) ?: return null
-        return episodes(titleId).firstOrNull { it.id == id }
-    }
+    fun episode(id: Long): EpisodeRow? =
+        shows.showsOf(listOf(id))[id]?.let { titleId ->
+            episodes(titleId).firstOrNull {
+                it.id ==
+                    id
+            }
+        }
 
     private fun EpisodeMeta.row(titleId: Long) =
         EpisodeRow(

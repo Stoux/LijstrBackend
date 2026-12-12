@@ -267,9 +267,8 @@ class SeriesSchedule(
         lang: Lang,
         withBackdrop: Boolean = false,
     ): Map<Long, ShowCard> =
-        catalog.listMeta(ids.toSet(), lang).titles.mapValues { (id, m) ->
-            val backdrop = if (withBackdrop) shows.backdrop(id, lang) else null
-            ShowCard(m.id, m.title, m.subtitle, m.poster, backdrop)
+        catalog.listMeta(ids.toSet(), lang).titles.mapValues { (_, m) ->
+            ShowCard(m.id, m.title, m.subtitle, m.poster, m.backdrop.takeIf { withBackdrop })
         }
 
     private companion object {
