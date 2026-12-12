@@ -1,6 +1,4 @@
-package nl.lijstr.stats.calculation
-
-import nl.lijstr.opinions.calculation.Scores
+package nl.lijstr.opinions.calculation
 
 /** Someone you share a group with who scored the title. */
 data class OtherScore(

@@ -6,6 +6,7 @@ import nl.lijstr.platform.cache.ContentVersions
 import nl.lijstr.platform.jooq.Tables.GROUP_TITLE
 import nl.lijstr.platform.jooq.Tables.TITLE
 import org.jooq.DSLContext
+import org.jooq.impl.DSL
 import org.springframework.stereotype.Service
 import java.time.OffsetDateTime
 
@@ -44,6 +45,21 @@ class GroupLists(
             .where(GROUP_TITLE.TITLE_ID.eq(titleId), GROUP_TITLE.GROUP_ID.`in`(groupIds))
             .fetch()
             .associate { it.groupId to GroupTitle(it.titleId, it.addedBy, it.addedAt) }
+
+    /** Per title, which of [groupIds] list it; unlisted titles are absent. */
+    fun listing(
+        titleIds: Collection<Long>,
+        groupIds: Collection<Long>,
+    ): Map<Long, List<Long>> =
+        if (titleIds.isEmpty() || groupIds.isEmpty()) {
+            emptyMap()
+        } else {
+            db
+                .select(GROUP_TITLE.TITLE_ID, GROUP_TITLE.GROUP_ID)
+                .from(GROUP_TITLE)
+                .where(GROUP_TITLE.TITLE_ID.eq(DSL.any(*titleIds.toTypedArray())), GROUP_TITLE.GROUP_ID.`in`(groupIds))
+                .fetchGroups(GROUP_TITLE.TITLE_ID, GROUP_TITLE.GROUP_ID)
+        }
 
     /** The groups of [userId] that have [titleId] on their list. */
     fun groupsWith(

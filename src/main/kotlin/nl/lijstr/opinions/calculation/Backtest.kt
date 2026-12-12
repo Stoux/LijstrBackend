@@ -1,4 +1,4 @@
-package nl.lijstr.stats.calculation
+package nl.lijstr.opinions.calculation
 
 import kotlin.math.abs
 

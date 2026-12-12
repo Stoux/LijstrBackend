@@ -9,6 +9,7 @@ import nl.lijstr.platform.jooq.Tables.TITLE_GENRE
 import nl.lijstr.platform.jooq.Tables.TITLE_PROVIDER
 import nl.lijstr.platform.jooq.Tables.TITLE_TEXT
 import org.jooq.DSLContext
+import org.jooq.impl.DSL
 import org.springframework.stereotype.Component
 
 data class FilmMeta(
@@ -80,6 +81,18 @@ class CatalogReads(
             )
         }
     }
+
+    /** IMDb ratings of the titles that have one. */
+    fun imdb(ids: Collection<Long>): Map<Long, Double> =
+        if (ids.isEmpty()) {
+            emptyMap()
+        } else {
+            db
+                .select(TITLE.ID, TITLE.IMDB_RATING)
+                .from(TITLE)
+                .where(TITLE.ID.eq(DSL.any(*ids.toTypedArray())), TITLE.IMDB_RATING.isNotNull)
+                .fetchMap({ it.value1() }, { it.value2().toDouble() })
+        }
 
     fun genreNames(
         ids: Collection<Int>,
