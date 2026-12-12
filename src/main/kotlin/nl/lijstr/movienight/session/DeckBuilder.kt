@@ -12,9 +12,9 @@ import nl.lijstr.integrations.ServerLibrary
 import nl.lijstr.movienight.calculation.Answers
 import nl.lijstr.movienight.calculation.Candidate
 import nl.lijstr.movienight.calculation.Deck
-import nl.lijstr.movienight.calculation.RoomExpected
 import nl.lijstr.movienight.calculation.Source
 import nl.lijstr.movienight.read.RoomReads
+import nl.lijstr.opinions.Expectations
 import org.springframework.stereotype.Component
 
 /** Who's in the room and whose taste counts. */
@@ -38,6 +38,7 @@ class DeckBuilder(
     private val servers: ServerLibrary,
     private val visibility: VisibilityService,
     private val lists: GroupLists,
+    private val expectations: Expectations,
 ) {
     /** Deals up to [size] more cards; returns how many it dealt. */
     fun extend(
@@ -78,28 +79,20 @@ class DeckBuilder(
         val titleIds = meta.keys
         val seen = reads.seen(room.accounts, titleIds)
         val sharers = room.groupId?.let { visibility.sharedOwners(ContentKind.MOVIES, it, true) }.orEmpty()
-        val scores = reads.filmScores((room.accounts + sharers).toSet())
-        val groupMeans =
-            scores
-                .filter { it.userId in sharers && it.titleId in titleIds }
-                .groupBy { it.titleId }
-                .mapValues { (_, ss) -> ss.map { it.score }.average() }
-        val expected = RoomExpected.of(room.accounts, sharers, scores, meta.mapValues { it.value.imdb?.toDouble() })
-        val onServer =
-            room.accounts
-                .flatMap {
-                    servers
-                        .serverAvailability(titleIds, it)
-                        .filterValues { c ->
-                            c.isNotEmpty()
-                        }.keys
-                }.toSet()
+        val groupMeans = reads.means(sharers, titleIds)
+        val expected = expectations.forRoom(room.accounts, titleIds)
+        val onServer = room.accounts.flatMap { onServer(titleIds, it) }.toSet()
         return open.mapNotNull { (id, source) ->
             meta[id]
                 ?.let { m -> candidate(m, source, id in onServer, wants[id].orEmpty(), seen[id].orEmpty(), room) }
                 ?.copy(groupMean = groupMeans[id], expected = expected[id])
         }
     }
+
+    private fun onServer(
+        titleIds: Collection<Long>,
+        userId: Long,
+    ): Set<Long> = servers.serverAvailability(titleIds, userId).filterValues { it.isNotEmpty() }.keys
 
     private fun candidate(
         m: FilmMeta,

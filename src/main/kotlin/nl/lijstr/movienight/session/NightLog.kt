@@ -53,6 +53,7 @@ class NightLog(
             me,
             titleId,
             NewWatch(at ?: OffsetDateTime.now(clock), WatchPrecision.DAY, whereKind = where, with = others),
+            Watches.MOVIE_NIGHT,
         )
         markSeen(me, titleId)
         events.publishEvent(OpinionChanged(me, titleId))

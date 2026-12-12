@@ -1,36 +1,38 @@
 package nl.lijstr.movienight.read
 
-import nl.lijstr.movienight.calculation.RoomScore
 import nl.lijstr.platform.jooq.Tables.RATING
 import nl.lijstr.platform.jooq.Tables.TITLE
 import nl.lijstr.platform.jooq.Tables.TITLE_STATE
 import nl.lijstr.platform.jooq.Tables.WATCH
 import org.jooq.DSLContext
+import org.jooq.impl.DSL
 import org.springframework.stereotype.Component
 
 /**
- * Read-only view on opinions and watching for the deck and Samen kijken: Wil zien, seen and film
- * scores. Films only. Never writes.
+ * Read-only view on opinions and watching for the deck and Samen kijken: Wil zien, seen and the
+ * group's mean scores. Films only. Never writes. Verwacht comes from `opinions.Expectations`.
  */
 @Component
 class RoomReads(
     private val db: DSLContext,
 ) {
-    /** Latest film scores with the title's IMDb rating, for Verwacht. */
-    fun filmScores(userIds: Collection<Long>): List<RoomScore> {
-        if (userIds.isEmpty()) return emptyList()
+    /** Per title, the mean latest score of [userIds], for the "good" seen rule. */
+    fun means(
+        userIds: Collection<Long>,
+        titleIds: Collection<Long>,
+    ): Map<Long, Double> {
+        if (userIds.isEmpty() || titleIds.isEmpty()) return emptyMap()
         return db
-            .select(RATING.USER_ID, RATING.TITLE_ID, RATING.SCORE, TITLE.IMDB_RATING)
+            .select(RATING.TITLE_ID, DSL.avg(RATING.SCORE))
             .from(RATING)
-            .join(TITLE)
-            .on(TITLE.ID.eq(RATING.TITLE_ID))
             .where(
                 RATING.USER_ID.`in`(userIds),
+                RATING.TITLE_ID.`in`(titleIds),
                 RATING.LATEST.isTrue,
                 RATING.SEASON_ID.isNull,
                 RATING.SCORE.isNotNull,
-                TITLE.KIND.eq(MOVIE),
-            ).fetch { RoomScore(it.value1()!!, it.value2()!!, it.value3()!!.toDouble(), it.value4()?.toDouble()) }
+            ).groupBy(RATING.TITLE_ID)
+            .fetchMap({ it.value1()!! }, { it.value2()!!.toDouble() })
     }
 
     /** Per film, who of [userIds] has it on Wil zien. */

@@ -210,7 +210,12 @@ class MovieNightIntegrationTest : IntegrationTest() {
             },
         )
         assertTrue(
-            db.fetchExists(SEEN_SUGGESTION, SEEN_SUGGESTION.USER_ID.eq(host.id), SEEN_SUGGESTION.TITLE_ID.eq(films[1])),
+            db.fetchExists(
+                SEEN_SUGGESTION,
+                SEEN_SUGGESTION.USER_ID.eq(host.id),
+                SEEN_SUGGESTION.TITLE_ID.eq(films[1]),
+                SEEN_SUGGESTION.REASON.eq("movie_night"),
+            ),
         )
         val state =
             db

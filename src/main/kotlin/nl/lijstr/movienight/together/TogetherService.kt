@@ -1,18 +1,16 @@
 package nl.lijstr.movienight.together
 
-import nl.lijstr.catalog.Catalog
-import nl.lijstr.catalog.Lang
 import nl.lijstr.groups.permission.ContentKind
 import nl.lijstr.groups.permission.VisibilityService
 import nl.lijstr.identity.UserDirectory
 import nl.lijstr.identity.UserGroupsLookup
 import nl.lijstr.identity.UserRef
-import nl.lijstr.movienight.calculation.RoomExpected
 import nl.lijstr.movienight.calculation.Together
 import nl.lijstr.movienight.calculation.TogetherTitle
 import nl.lijstr.movienight.read.RoomReads
 import nl.lijstr.movienight.session.FilmCard
 import nl.lijstr.movienight.session.NightViews
+import nl.lijstr.opinions.Expectations
 import nl.lijstr.platform.error.ApiException
 import nl.lijstr.platform.error.ErrorCode
 import org.springframework.stereotype.Service
@@ -33,7 +31,7 @@ class TogetherService(
     private val groups: UserGroupsLookup,
     private val visibility: VisibilityService,
     private val users: UserDirectory,
-    private val catalog: Catalog,
+    private val expectations: Expectations,
     private val views: NightViews,
 ) {
     fun of(
@@ -48,10 +46,8 @@ class TogetherService(
         if (!allowed) throw ApiException(ErrorCode.NOT_FOUND)
         val wants = reads.wants(picked)
         val seen = reads.seen(picked, wants.keys)
-        val meta = catalog.listMeta(wants.keys, Lang.NL).titles
-        val imdb = meta.mapValues { it.value.imdb?.toDouble() }
-        val expected = RoomExpected.of(picked, sharers, reads.filmScores(sharers), imdb)
-        val titles = Together.of(picked, wants.filterKeys { it in meta }, seen, expected)
+        val unseen = wants.filterKeys { t -> seen[t].orEmpty().none { it in picked } }
+        val titles = Together.of(picked, unseen, seen, expectations.forRoom(picked, unseen.keys))
         val refs = users.refs(picked).associateBy { it.id }
         return TogetherResponse(
             users = picked.mapNotNull { refs[it] },
