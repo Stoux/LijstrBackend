@@ -122,6 +122,8 @@ class GroupIntegrationTest : IntegrationTest() {
             )
         assertEquals(201, created.status, created.toString())
         val id = created.body["id"].asLong()
+        // Unique among everyone in the (shared) test database, so only the first letter is certain.
+        assertEquals('N', created.body["initials"].asString().first())
 
         val updated = admin.patch("/api/v1/admin/users/$id", mapOf("permissions" to listOf("movies", "shows")))
         assertEquals(listOf("movies", "shows"), updated.body["permissions"].values().map { it.asString() })
