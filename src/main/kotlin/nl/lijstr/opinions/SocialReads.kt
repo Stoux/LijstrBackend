@@ -10,11 +10,14 @@ import nl.lijstr.opinions.series.SeriesProgress
 import nl.lijstr.platform.jooq.Tables.COMMENT
 import nl.lijstr.platform.jooq.Tables.RATING
 import nl.lijstr.platform.jooq.tables.records.CommentRecord
+import nl.lijstr.watching.EpisodeWatches
 import nl.lijstr.watching.calculation.Progresses
+import nl.lijstr.watching.calculation.ShowStatus
 import org.jooq.DSLContext
 import org.jooq.TableField
 import org.jooq.impl.DSL
 import org.springframework.stereotype.Service
+import java.time.LocalDate
 
 /** A score / review version as the feed shows it; [prev] is the score of the version before. */
 data class RatingBrief(
@@ -64,7 +67,32 @@ class SocialReads(
     private val films: FilmLists,
     private val groups: UserGroupsLookup,
     private val visibility: VisibilityService,
+    private val watches: EpisodeWatches,
 ) {
+    /** Per show [userId] follows (not stopped or archived): unseen episodes out in (since, today]. */
+    fun newEpisodes(
+        userId: Long,
+        since: LocalDate,
+    ): Map<Long, Int> {
+        val shows = watches.showsOf(userId).toSet()
+        if (shows.isEmpty()) return emptyMap()
+        val today = progress.today()
+        val facts = progress.facts(shows)
+        return progress
+            .of(listOf(userId), shows)
+            .filterValues { it.progress.status !in PAUSED }
+            .map { (key, person) ->
+                val show = facts.getValue(key.second)
+                val seen = Progresses.seenIds(show, person.viewing)
+                key.second to
+                    show.episodes.count { ep ->
+                        !ep.special && ep.id !in seen &&
+                            ep.airDate?.let { it.isAfter(since) && !it.isAfter(today) } == true
+                    }
+            }.filter { it.second > 0 }
+            .toMap()
+    }
+
     fun behind(
         userId: Long,
         posters: Int,
@@ -188,4 +216,8 @@ class SocialReads(
             .groupBy(on)
             .fetch()
             .associate { requireNotNull(it.value1()) to it.value2() }
+
+    private companion object {
+        val PAUSED = setOf(ShowStatus.STOPPED, ShowStatus.ARCHIVED)
+    }
 }
