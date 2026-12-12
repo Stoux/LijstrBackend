@@ -65,6 +65,7 @@ lijstr:
       playback-poll: "0 */10 * * * *"
       # Just past midnight, so 1 January freezes last year's cards first thing.
       yir: "0 30 0 * * *"
+      movie-night-purge: "0 45 4 * * *"
 
 management:
   server:

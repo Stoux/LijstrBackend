@@ -81,10 +81,12 @@ class Watches(
         titleId: Long,
     ): Boolean = db.fetchExists(WATCH, WATCH.USER_ID.eq(userId), WATCH.TITLE_ID.eq(titleId), WATCH.EPISODE_ID.isNull)
 
+    /** [reason] is what the people in [NewWatch.with] see on their "X denkt dat je 'm zag". */
     fun add(
         userId: Long,
         titleId: Long,
         watch: NewWatch,
+        reason: String = WATCHED_WITH,
     ): Long {
         val dated = watch.precision != WatchPrecision.NONE
         val id =
@@ -107,7 +109,7 @@ class Watches(
                 .set(WATCH_WITH.WATCH_ID, id)
                 .set(WATCH_WITH.USER_ID, other)
                 .execute()
-            suggest(other, titleId, userId)
+            suggest(other, titleId, userId, reason)
         }
         return id
     }
@@ -221,6 +223,7 @@ class Watches(
         userId: Long,
         titleId: Long,
         fromUserId: Long,
+        reason: String,
     ) {
         val open =
             db.fetchExists(
@@ -235,7 +238,7 @@ class Watches(
             .set(SEEN_SUGGESTION.USER_ID, userId)
             .set(SEEN_SUGGESTION.TITLE_ID, titleId)
             .set(SEEN_SUGGESTION.FROM_USER_ID, fromUserId)
-            .set(SEEN_SUGGESTION.REASON, "watched_with")
+            .set(SEEN_SUGGESTION.REASON, reason)
             .execute()
     }
 
@@ -261,7 +264,11 @@ class Watches(
     private fun WatchRecord.toWatch(with: List<Long>) =
         Watch(id, watchedAt, WatchPrecision.of(precision), partial, whereKind, with, source)
 
-    private companion object {
-        const val DIARY_MAX = 2_000
+    companion object {
+        private const val DIARY_MAX = 2_000
+
+        /** Suggestion reasons (`seen_suggestion.reason`). */
+        const val WATCHED_WITH = "watched_with"
+        const val MOVIE_NIGHT = "movie_night"
     }
 }
