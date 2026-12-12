@@ -1,6 +1,7 @@
 package nl.lijstr.opinions.title
 
 import com.fasterxml.jackson.annotation.JsonInclude
+import nl.lijstr.catalog.Catalog
 import nl.lijstr.groups.GroupLists
 import nl.lijstr.groups.permission.ContentKind
 import nl.lijstr.groups.permission.ViewedGroup
@@ -11,8 +12,7 @@ import nl.lijstr.identity.UserGroupsLookup
 import nl.lijstr.identity.UserRef
 import nl.lijstr.opinions.calculation.Answer
 import nl.lijstr.opinions.calculation.Scores
-import nl.lijstr.opinions.catalog.CatalogDetailReads
-import nl.lijstr.opinions.catalog.TitleMeta
+import nl.lijstr.opinions.langFor
 import nl.lijstr.opinions.write.MyTitle
 import nl.lijstr.opinions.write.MyTitles
 import nl.lijstr.opinions.write.RatingVersion
@@ -71,7 +71,7 @@ data class TitleDetail(
 @Service
 class TitleDetails(
     private val db: DSLContext,
-    private val catalog: CatalogDetailReads,
+    private val catalog: Catalog,
     private val visibility: VisibilityService,
     private val groupLists: GroupLists,
     private val groups: UserGroupsLookup,
@@ -83,8 +83,9 @@ class TitleDetails(
         titleId: Long,
         slug: String?,
     ): TitleDetail {
-        val lang = viewer?.let(users::uiLang) ?: "nl"
-        val meta = catalog.title(titleId, lang) ?: throw ApiException(ErrorCode.NOT_FOUND)
+        val meta =
+            catalog.detail(titleId, users.langFor(viewer))?.let(TitleMeta::of)
+                ?: throw ApiException(ErrorCode.NOT_FOUND)
         val group = group(viewer, titleId, slug)
         val listed = viewerGroups(viewer, group)
         val entries = groupLists.entries(titleId, listed.map { it.id })

@@ -172,18 +172,22 @@ class Watches(
         }
     }
 
-    /** Someone's dated title-level watches, newest first, limited to [titleIds] (the diary). */
+    /** Someone's dated title-level watches on [titleIds], newest first (the diary). */
     fun diary(
         userId: Long,
-        titleIds: Collection<Long>?,
+        titleIds: Collection<Long>,
     ): List<Pair<Long, Watch>> =
-        db
-            .selectFrom(WATCH)
-            .where(WATCH.USER_ID.eq(userId), WATCH.EPISODE_ID.isNull, WATCH.WATCHED_AT.isNotNull)
-            .and(titleIds?.let { WATCH.TITLE_ID.eq(DSL.any(*it.toTypedArray())) } ?: DSL.noCondition())
-            .orderBy(WATCH.WATCHED_AT.desc())
-            .limit(DIARY_MAX)
-            .fetch { it.titleId to it.toWatch(emptyList()) }
+        if (titleIds.isEmpty()) {
+            emptyList()
+        } else {
+            db
+                .selectFrom(WATCH)
+                .where(WATCH.USER_ID.eq(userId), WATCH.EPISODE_ID.isNull, WATCH.WATCHED_AT.isNotNull)
+                .and(WATCH.TITLE_ID.eq(DSL.any(*titleIds.toTypedArray())))
+                .orderBy(WATCH.WATCHED_AT.desc())
+                .limit(DIARY_MAX)
+                .fetch { it.titleId to it.toWatch(emptyList()) }
+        }
 
     /** Dated title-level watches of [userIds] on [titleId], newest first, for the timeline. */
     fun datedOn(

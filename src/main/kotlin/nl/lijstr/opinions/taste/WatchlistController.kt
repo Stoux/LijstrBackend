@@ -3,10 +3,11 @@ package nl.lijstr.opinions.taste
 import com.fasterxml.jackson.annotation.JsonInclude
 import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.tags.Tag
+import nl.lijstr.catalog.Catalog
+import nl.lijstr.catalog.ProviderRef
 import nl.lijstr.identity.CurrentUsers
 import nl.lijstr.identity.UserDirectory
-import nl.lijstr.opinions.catalog.CatalogReads
-import nl.lijstr.opinions.catalog.ProviderInfo
+import nl.lijstr.opinions.langFor
 import nl.lijstr.platform.jooq.Tables.TITLE_STATE
 import org.jooq.DSLContext
 import org.springframework.web.bind.annotation.GetMapping
@@ -31,7 +32,7 @@ data class WatchlistRow(
 data class Watchlist(
     val rows: List<WatchlistRow>,
     val genres: Map<Int, String>,
-    val providers: Map<Int, ProviderInfo>,
+    val providers: Map<Int, ProviderRef>,
 )
 
 @RestController
@@ -40,14 +41,13 @@ class WatchlistController(
     private val db: DSLContext,
     private val currentUsers: CurrentUsers,
     private val users: UserDirectory,
-    private val catalog: CatalogReads,
+    private val catalog: Catalog,
     private val taste: Taste,
 ) {
     @GetMapping("/me/watchlist")
     @Operation(operationId = "getWatchlist", summary = "Wil zien, newest first, with Verwacht")
     fun watchlist(): Watchlist {
         val viewer = currentUsers.require().id
-        val lang = users.uiLang(viewer)
         val since =
             db
                 .select(TITLE_STATE.TITLE_ID, TITLE_STATE.UPDATED_AT)
@@ -55,9 +55,9 @@ class WatchlistController(
                 .where(TITLE_STATE.USER_ID.eq(viewer), TITLE_STATE.WANT_TO_SEE.isTrue)
                 .fetchMap(TITLE_STATE.TITLE_ID, TITLE_STATE.UPDATED_AT)
         val expected = taste.expected(viewer, since.keys)
+        val meta = catalog.listMeta(since.keys, users.langFor(viewer))
         val rows =
-            catalog
-                .films(since.keys, lang)
+            meta.titles.values
                 .map {
                     WatchlistRow(
                         it.id,
@@ -66,17 +66,13 @@ class WatchlistController(
                         it.year,
                         it.poster,
                         it.runtime,
-                        it.imdb,
+                        it.imdb?.toDouble(),
                         it.genres,
                         it.providers,
                         since.getValue(it.id),
                         expected[it.id],
                     )
                 }.sortedByDescending { it.since }
-        return Watchlist(
-            rows,
-            catalog.genreNames(rows.flatMap { it.genres }.toSet(), lang),
-            catalog.providers(rows.flatMap { it.providers }.toSet()),
-        )
+        return Watchlist(rows, meta.genres, meta.providers)
     }
 }

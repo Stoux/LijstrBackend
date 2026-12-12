@@ -3,6 +3,8 @@ package nl.lijstr.opinions.profile
 import com.fasterxml.jackson.annotation.JsonInclude
 import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.tags.Tag
+import nl.lijstr.catalog.Catalog
+import nl.lijstr.catalog.TitleKind
 import nl.lijstr.groups.GroupLists
 import nl.lijstr.groups.permission.ContentKind
 import nl.lijstr.groups.permission.VisibilityService
@@ -14,12 +16,11 @@ import nl.lijstr.opinions.calculation.Filled
 import nl.lijstr.opinions.calculation.OpenTitle
 import nl.lijstr.opinions.calculation.Outstanding
 import nl.lijstr.opinions.calculation.Scores
-import nl.lijstr.opinions.catalog.CatalogReads
+import nl.lijstr.opinions.langFor
 import nl.lijstr.opinions.list.GroupOpinionReads
 import nl.lijstr.platform.error.ApiException
 import nl.lijstr.platform.error.ErrorCode
 import nl.lijstr.platform.jooq.Tables.RATING
-import nl.lijstr.platform.jooq.Tables.TITLE
 import nl.lijstr.platform.jooq.Tables.TITLE_STATE
 import nl.lijstr.watching.WatchPrecision
 import nl.lijstr.watching.Watches
@@ -81,7 +82,7 @@ class ProfileFilms(
     private val visibility: VisibilityService,
     private val groupLists: GroupLists,
     private val opinions: GroupOpinionReads,
-    private val catalog: CatalogReads,
+    private val catalog: Catalog,
     private val watches: Watches,
 ) {
     @GetMapping("/users/{username}/films")
@@ -94,10 +95,14 @@ class ProfileFilms(
         val shared = groups.groupsOf(owner).filter { visibility.canSee(viewer, owner, ContentKind.MOVIES, it.id) }
         if (viewer != owner && shared.isEmpty()) throw ApiException(ErrorCode.NOT_FOUND)
         val member = viewer == owner || shared.any { viewer in visibility.listedMembers(it.id, true) }
-        val listed = shared.flatMap { g -> groupLists.titles(g.id, KIND).map { it.titleId } }.toSet()
-        val ids = if (viewer == owner) ownTitles(owner) + listed else listed
-        val ops = opinions.read(ids, listOf(owner), membersOnly = member).ops.mapValues { it.value.single() }
-        val meta = catalog.films(ops.keys, viewer?.let(users::uiLang) ?: "nl").associateBy { it.id }
+        val onLists = shared.flatMap { g -> groupLists.titles(g.id).map { it.titleId } }.toSet()
+        val meta =
+            catalog
+                .listMeta(if (viewer == owner) ownTitles(owner) + onLists else onLists, users.langFor(viewer))
+                .titles
+                .filterValues { it.kind == TitleKind.MOVIE }
+        val listed = onLists.filter { it in meta }
+        val ops = opinions.read(meta.keys, listOf(owner), membersOnly = member).ops.mapValues { it.value.single() }
         val titles =
             ops
                 .mapNotNull { (titleId, op) ->
@@ -108,7 +113,7 @@ class ProfileFilms(
                             it.subtitle,
                             it.year,
                             it.poster,
-                            it.imdb,
+                            it.imdb?.toDouble(),
                             op.a,
                             op.s,
                             op.r,
@@ -118,16 +123,8 @@ class ProfileFilms(
                 }.sortedWith(compareByDescending<ProfileTitle> { it.d }.thenBy { it.title })
         val diary =
             watches
-                .diary(
-                    owner,
-                    if (viewer ==
-                        owner
-                    ) {
-                        null
-                    } else {
-                        ids
-                    },
-                ).map { (id, w) -> DiaryEntry(id, requireNotNull(w.at), w.precision, w.partial) }
+                .diary(owner, titles.map { it.id })
+                .map { (id, w) -> DiaryEntry(id, requireNotNull(w.at), w.precision, w.partial) }
         val open = listed.map { id -> OpenTitle(id, ops[id]?.a ?: Answer.NONE, false, false, false, 0, null) }
         return ProfileFilmsView(
             ProfileStats(
@@ -142,24 +139,12 @@ class ProfileFilms(
         )
     }
 
-    /** Every movie the owner answered or scored, on a list or not. */
+    /** Every title the owner answered or scored, on a list or not; shows drop out on the catalog kind. */
     private fun ownTitles(owner: Long): Set<Long> =
         db
             .select(TITLE_STATE.TITLE_ID)
             .from(TITLE_STATE)
-            .join(TITLE)
-            .on(TITLE.ID.eq(TITLE_STATE.TITLE_ID))
-            .where(TITLE_STATE.USER_ID.eq(owner), TITLE.KIND.eq(KIND))
-            .union(
-                db
-                    .select(RATING.TITLE_ID)
-                    .from(RATING)
-                    .join(TITLE)
-                    .on(TITLE.ID.eq(RATING.TITLE_ID))
-                    .where(RATING.USER_ID.eq(owner), RATING.SEASON_ID.isNull, TITLE.KIND.eq(KIND)),
-            ).fetchSet(TITLE_STATE.TITLE_ID)
-
-    private companion object {
-        const val KIND = "movie"
-    }
+            .where(TITLE_STATE.USER_ID.eq(owner))
+            .union(db.select(RATING.TITLE_ID).from(RATING).where(RATING.USER_ID.eq(owner), RATING.SEASON_ID.isNull))
+            .fetchSet(TITLE_STATE.TITLE_ID)
 }

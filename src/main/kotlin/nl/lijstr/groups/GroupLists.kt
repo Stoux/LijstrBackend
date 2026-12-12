@@ -4,7 +4,6 @@ import nl.lijstr.groups.group.GroupRepository
 import nl.lijstr.identity.GroupRef
 import nl.lijstr.platform.cache.ContentVersions
 import nl.lijstr.platform.jooq.Tables.GROUP_TITLE
-import nl.lijstr.platform.jooq.Tables.TITLE
 import org.jooq.DSLContext
 import org.jooq.impl.DSL
 import org.springframework.stereotype.Service
@@ -23,16 +22,12 @@ class GroupLists(
     private val groups: GroupRepository,
     private val versions: ContentVersions,
 ) {
-    fun titles(
-        groupId: Long,
-        kind: String,
-    ): List<GroupTitle> =
+    /** Films and shows alike; callers split them on the catalog's kind. */
+    fun titles(groupId: Long): List<GroupTitle> =
         db
             .select(GROUP_TITLE.TITLE_ID, GROUP_TITLE.ADDED_BY, GROUP_TITLE.ADDED_AT)
             .from(GROUP_TITLE)
-            .join(TITLE)
-            .on(TITLE.ID.eq(GROUP_TITLE.TITLE_ID))
-            .where(GROUP_TITLE.GROUP_ID.eq(groupId), TITLE.KIND.eq(kind))
+            .where(GROUP_TITLE.GROUP_ID.eq(groupId))
             .fetch { GroupTitle(it.value1(), it.value2(), it.value3()) }
 
     /** Which of [groupIds] have [titleId] on their list, with who added it. */

@@ -3,14 +3,13 @@ package nl.lijstr.opinions.title
 import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.annotation.JsonValue
 import io.swagger.v3.oas.annotations.media.Schema
+import nl.lijstr.catalog.Catalog
 import nl.lijstr.groups.GroupLists
 import nl.lijstr.groups.permission.ContentKind
 import nl.lijstr.groups.permission.ViewedGroup
 import nl.lijstr.groups.permission.VisibilityService
 import nl.lijstr.platform.jooq.Tables.COMMENT
-import nl.lijstr.platform.jooq.Tables.FIELD_HISTORY
 import nl.lijstr.platform.jooq.Tables.RATING
-import nl.lijstr.platform.jooq.Tables.SCORE_HISTORY
 import nl.lijstr.watching.Watches
 import org.jooq.DSLContext
 import org.jooq.impl.DSL
@@ -50,6 +49,7 @@ data class TimelineEvent(
 @Service
 class TitleTimeline(
     private val db: DSLContext,
+    private val catalog: Catalog,
     private val visibility: VisibilityService,
     private val groupLists: GroupLists,
     private val watches: Watches,
@@ -63,7 +63,7 @@ class TitleTimeline(
         return (
             ratings(titleId, people, group.member) + comments(titleId, people, group.member) +
                 watched(titleId, people) +
-                added(group, titleId) + catalog(titleId)
+                added(group, titleId) + external(titleId)
         ).sortedByDescending { it.at }
             .take(LIMIT)
     }
@@ -123,23 +123,20 @@ class TitleTimeline(
             TimelineEvent(it.addedAt, TimelineKind.ADDED, it.addedBy)
         }
 
-    private fun catalog(titleId: Long): List<TimelineEvent> =
-        db
-            .selectFrom(FIELD_HISTORY)
-            .where(FIELD_HISTORY.TITLE_ID.eq(titleId))
-            .fetch {
+    private fun external(titleId: Long): List<TimelineEvent> =
+        catalog.timeline(titleId).map {
+            if (it.kind == "score") {
                 TimelineEvent(
                     it.at,
-                    TimelineKind.FIELD,
-                    field = it.field,
-                    from = it.oldValue,
-                    to = it.newValue,
+                    TimelineKind.SCORE,
+                    s = it.value?.toDouble(),
+                    previous = it.previous?.toDouble(),
+                    source = it.source,
                 )
-            } +
-            db
-                .selectFrom(SCORE_HISTORY)
-                .where(SCORE_HISTORY.TITLE_ID.eq(titleId), SCORE_HISTORY.EPISODE_ID.isNull)
-                .fetch { TimelineEvent(it.at, TimelineKind.SCORE, s = it.value.toDouble(), source = it.source) }
+            } else {
+                TimelineEvent(it.at, TimelineKind.FIELD, field = it.field, from = it.from, to = it.to)
+            }
+        }
 
     private companion object {
         const val LIMIT = 500

@@ -1,6 +1,8 @@
 package nl.lijstr.lists
 
 import com.fasterxml.jackson.annotation.JsonInclude
+import nl.lijstr.catalog.Catalog
+import nl.lijstr.catalog.Lang
 import nl.lijstr.groups.permission.VisibilityService
 import nl.lijstr.identity.CurrentUser
 import nl.lijstr.identity.GroupRef
@@ -8,12 +10,10 @@ import nl.lijstr.identity.Permission
 import nl.lijstr.identity.UserDirectory
 import nl.lijstr.identity.UserGroupsLookup
 import nl.lijstr.identity.UserRef
-import nl.lijstr.opinions.catalog.CatalogReads
 import nl.lijstr.platform.error.ApiException
 import nl.lijstr.platform.error.ErrorCode
 import nl.lijstr.platform.jooq.Tables.LIST
 import nl.lijstr.platform.jooq.Tables.LIST_ITEM
-import nl.lijstr.platform.jooq.Tables.TITLE
 import nl.lijstr.platform.jooq.tables.records.ListRecord
 import org.jooq.DSLContext
 import org.jooq.impl.DSL
@@ -77,7 +77,7 @@ class Lists(
     private val users: UserDirectory,
     private val groups: UserGroupsLookup,
     private val visibility: VisibilityService,
-    private val catalog: CatalogReads,
+    private val catalog: Catalog,
 ) {
     fun overview(viewer: Long): ListOverview {
         val groupIds = groups.groupsOf(viewer).map { it.id }
@@ -102,7 +102,7 @@ class Lists(
                 .where(LIST_ITEM.LIST_ID.eq(id))
                 .orderBy(LIST_ITEM.POSITION, LIST_ITEM.ADDED_AT)
                 .fetch()
-        val meta = catalog.films(rows.map { it.titleId }, users.uiLang(viewer.id)).associateBy { it.id }
+        val meta = catalog.listMeta(rows.map { it.titleId }, lang(viewer.id)).titles
         val adders = users.refs(rows.mapNotNull { it.addedBy }.toSet()).associateBy { it.id }
         val items =
             rows.mapNotNull { row ->
@@ -113,7 +113,7 @@ class Lists(
                         it.subtitle,
                         it.year,
                         it.poster,
-                        it.imdb,
+                        it.imdb?.toDouble(),
                         row.note,
                         row.addedBy?.let(adders::get),
                         row.addedAt,
@@ -175,7 +175,7 @@ class Lists(
         note: String?,
     ) {
         val record = editable(viewer, id)
-        if (!db.fetchExists(TITLE, TITLE.ID.eq(titleId))) throw ApiException(ErrorCode.NOT_FOUND)
+        if (titleId !in catalog.listMeta(listOf(titleId), Lang.EN).titles) throw ApiException(ErrorCode.NOT_FOUND)
         val next =
             (
                 db
@@ -276,7 +276,7 @@ class Lists(
                 .orderBy(LIST_ITEM.POSITION)
                 .fetchGroups(LIST_ITEM.LIST_ID)
         val covers = items.values.flatMap { list -> list.take(COVER).map { it.titleId } }
-        val posters = catalog.films(covers, users.uiLang(viewer)).associate { it.id to it.poster }
+        val posters = catalog.listMeta(covers, lang(viewer)).titles.mapValues { it.value.poster }
         val people =
             users
                 .refs(
@@ -306,6 +306,8 @@ class Lists(
             )
         }
     }
+
+    private fun lang(viewer: Long): Lang = if (users.uiLang(viewer) == "en") Lang.EN else Lang.NL
 
     private fun find(id: Long): ListRecord =
         db.selectFrom(LIST).where(LIST.ID.eq(id)).fetchOne() ?: throw ApiException(ErrorCode.NOT_FOUND)

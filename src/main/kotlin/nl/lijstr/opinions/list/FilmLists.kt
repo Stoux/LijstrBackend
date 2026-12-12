@@ -3,6 +3,10 @@ package nl.lijstr.opinions.list
 import com.fasterxml.jackson.annotation.JsonInclude
 import com.github.benmanes.caffeine.cache.Cache
 import com.github.benmanes.caffeine.cache.Caffeine
+import nl.lijstr.catalog.Catalog
+import nl.lijstr.catalog.Lang
+import nl.lijstr.catalog.ProviderRef
+import nl.lijstr.catalog.TitleKind
 import nl.lijstr.groups.GroupLists
 import nl.lijstr.groups.permission.ContentKind
 import nl.lijstr.groups.permission.ViewedGroup
@@ -16,8 +20,7 @@ import nl.lijstr.opinions.calculation.OpenBuckets
 import nl.lijstr.opinions.calculation.OpenTitle
 import nl.lijstr.opinions.calculation.Outstanding
 import nl.lijstr.opinions.calculation.Scores
-import nl.lijstr.opinions.catalog.CatalogReads
-import nl.lijstr.opinions.catalog.ProviderInfo
+import nl.lijstr.opinions.langFor
 import nl.lijstr.platform.cache.ContentVersions
 import nl.lijstr.watching.Watches
 import org.springframework.stereotype.Service
@@ -53,7 +56,7 @@ data class FilmSnapshot(
     val members: List<UserRef>,
     val people: Map<Long, String>,
     val genres: Map<Int, String>,
-    val providers: Map<Int, ProviderInfo>,
+    val providers: Map<Int, ProviderRef>,
     val rows: List<FilmRow>,
 )
 
@@ -84,7 +87,7 @@ class FilmLists(
     private val visibility: VisibilityService,
     private val groupLists: GroupLists,
     private val opinions: GroupOpinionReads,
-    private val catalog: CatalogReads,
+    private val catalog: Catalog,
     private val users: UserDirectory,
     private val versions: ContentVersions,
     private val pins: ReviewerPins,
@@ -95,10 +98,10 @@ class FilmLists(
     /** The ETag is known before the (possibly cached) snapshot gets built, so a 304 costs nothing. */
     fun snapshot(
         group: ViewedGroup,
-        lang: String,
+        lang: Lang,
     ): SnapshotView {
         val version = versions.of(group.ref.id)
-        val key = "films-${group.ref.id}-$version-${if (group.member) "m" else "p"}-$lang"
+        val key = "films-${group.ref.id}-$version-${if (group.member) "m" else "p"}-${lang.code}"
         return SnapshotView(key) { cache.get(key) { build(group, version, lang) } }
     }
 
@@ -136,7 +139,8 @@ class FilmLists(
         viewer: Long,
         suggested: Set<Long> = watches.openSuggestions(viewer).keys,
     ): List<OpenTitle> {
-        val titleIds = groupLists.titles(group.ref.id, KIND).map { it.titleId }
+        // The (cached) snapshot already knows which titles on the list are films.
+        val titleIds = snapshot(group, users.langFor(viewer)).snapshot().rows.map { it.id }
         val others = visibility.visibleOwners(viewer, ContentKind.MOVIES, group.ref.id) - viewer
         val read = opinions.read(titleIds, others + viewer, membersOnly = group.member).ops
         return titleIds.map { id ->
@@ -159,13 +163,14 @@ class FilmLists(
     private fun build(
         group: ViewedGroup,
         version: String,
-        lang: String,
+        lang: Lang,
     ): FilmSnapshot {
-        val entries = groupLists.titles(group.ref.id, KIND)
-        val ids = entries.map { it.titleId }
+        val all = groupLists.titles(group.ref.id)
+        val listMeta = catalog.listMeta(all.map { it.titleId }, lang)
+        val meta = listMeta.titles.filterValues { it.kind == TitleKind.MOVIE }
+        val entries = all.filter { it.titleId in meta }
         val owners = visibility.sharedOwners(ContentKind.MOVIES, group.ref.id, group.member)
-        val read = opinions.read(ids, owners, membersOnly = group.member)
-        val meta = catalog.films(ids, lang).associateBy { it.id }
+        val read = opinions.read(meta.keys, owners, membersOnly = group.member)
         val rows =
             entries.mapNotNull { entry ->
                 val film = meta[entry.titleId] ?: return@mapNotNull null
@@ -178,7 +183,7 @@ class FilmLists(
                     film.year,
                     film.poster,
                     film.runtime,
-                    film.imdb,
+                    film.imdb?.toDouble(),
                     film.imdbVotes,
                     film.mc,
                     film.genres,
@@ -196,15 +201,14 @@ class FilmLists(
             groupId = group.ref.id,
             version = version,
             members = users.refs(visibility.listedMembers(group.ref.id, group.member)),
-            people = catalog.personNames(rows.flatMap { it.people }.toSet()),
-            genres = catalog.genreNames(rows.flatMap { it.genres }.toSet(), lang),
-            providers = catalog.providers(rows.flatMap { it.providers }.toSet()),
+            people = listMeta.people,
+            genres = listMeta.genres,
+            providers = listMeta.providers,
             rows = rows,
         )
     }
 
     private companion object {
-        const val KIND = "movie"
         const val CACHED = 32L
         val AMSTERDAM: ZoneId = ZoneId.of("Europe/Amsterdam")
     }

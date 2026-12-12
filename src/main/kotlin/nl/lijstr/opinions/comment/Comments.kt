@@ -1,6 +1,7 @@
 package nl.lijstr.opinions.comment
 
 import com.fasterxml.jackson.annotation.JsonInclude
+import nl.lijstr.catalog.Catalog
 import nl.lijstr.groups.permission.ContentKind
 import nl.lijstr.groups.permission.ViewedGroup
 import nl.lijstr.groups.permission.VisibilityService
@@ -8,11 +9,11 @@ import nl.lijstr.identity.UserDirectory
 import nl.lijstr.identity.UserGroupsLookup
 import nl.lijstr.identity.UserRef
 import nl.lijstr.opinions.OpinionChanged
+import nl.lijstr.opinions.requireTitle
 import nl.lijstr.platform.error.ApiException
 import nl.lijstr.platform.error.ErrorCode
 import nl.lijstr.platform.jooq.Tables.COMMENT
 import nl.lijstr.platform.jooq.Tables.RATING
-import nl.lijstr.platform.jooq.Tables.TITLE
 import nl.lijstr.platform.jooq.tables.records.CommentRecord
 import org.jooq.Condition
 import org.jooq.DSLContext
@@ -61,6 +62,7 @@ data class NewComment(
 @Service
 class Comments(
     private val db: DSLContext,
+    private val catalog: Catalog,
     private val visibility: VisibilityService,
     private val users: UserDirectory,
     private val coMembers: UserGroupsLookup,
@@ -97,7 +99,7 @@ class Comments(
         titleId: Long,
         comment: NewComment,
     ): Comment {
-        if (!db.fetchExists(TITLE, TITLE.ID.eq(titleId))) throw ApiException(ErrorCode.NOT_FOUND)
+        catalog.requireTitle(titleId)
         val thread = comment.thread
         val ratingId =
             when (thread) {

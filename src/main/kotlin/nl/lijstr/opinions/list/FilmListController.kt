@@ -5,20 +5,22 @@ import io.swagger.v3.oas.annotations.Parameter
 import io.swagger.v3.oas.annotations.tags.Tag
 import jakarta.validation.Valid
 import jakarta.validation.constraints.Size
+import nl.lijstr.catalog.Catalog
 import nl.lijstr.groups.GroupLists
 import nl.lijstr.groups.permission.ViewedGroup
 import nl.lijstr.groups.permission.VisibilityService
 import nl.lijstr.identity.CurrentUsers
 import nl.lijstr.identity.GroupRef
+import nl.lijstr.identity.Permission
 import nl.lijstr.identity.ReviewerPins
 import nl.lijstr.identity.UserDirectory
 import nl.lijstr.identity.UserGroupsLookup
 import nl.lijstr.opinions.calculation.Filled
 import nl.lijstr.opinions.calculation.OpenTitle
+import nl.lijstr.opinions.langFor
+import nl.lijstr.opinions.requireTitle
 import nl.lijstr.platform.error.ApiException
 import nl.lijstr.platform.error.ErrorCode
-import nl.lijstr.platform.jooq.Tables.TITLE
-import org.jooq.DSLContext
 import org.springframework.http.CacheControl
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.DeleteMapping
@@ -67,7 +69,7 @@ class FilmListController(
     private val groupLists: GroupLists,
     private val pins: ReviewerPins,
     private val coMembers: UserGroupsLookup,
-    private val db: DSLContext,
+    private val catalog: Catalog,
 ) {
     @GetMapping("/groups/{slug}/films")
     @Operation(
@@ -82,7 +84,7 @@ class FilmListController(
     ): ResponseEntity<FilmSnapshot> {
         val viewer = currentUsers.current()?.id
         val group = group(viewer, slug)
-        val view = films.snapshot(group, viewer?.let(users::uiLang) ?: lang.orNl())
+        val view = films.snapshot(group, users.langFor(viewer, lang))
         val etag = "\"${view.etag}\""
         if (request.checkNotModified(etag)) return ResponseEntity.status(NOT_MODIFIED).eTag(etag).build()
         return ResponseEntity
@@ -141,7 +143,7 @@ class FilmListController(
     ): ResponseEntity<Unit> {
         val viewer = currentUsers.require().id
         val group = member(viewer, slug)
-        if (!db.fetchExists(TITLE, TITLE.ID.eq(titleId))) throw ApiException(ErrorCode.NOT_FOUND)
+        catalog.requireTitle(titleId)
         val added = groupLists.add(group.ref.id, titleId, viewer)
         return if (added) ResponseEntity.status(CREATED).build() else ResponseEntity.noContent().build()
     }
@@ -158,11 +160,7 @@ class FilmListController(
         val viewer = currentUsers.require()
         val group = member(viewer.id, slug)
         val addedBy = groupLists.addedBy(group.ref.id, titleId)
-        if (addedBy != viewer.id &&
-            !viewer.has(nl.lijstr.identity.Permission.ADMIN)
-        ) {
-            throw ApiException(ErrorCode.FORBIDDEN)
-        }
+        if (addedBy != viewer.id && !viewer.has(Permission.ADMIN)) throw ApiException(ErrorCode.FORBIDDEN)
         groupLists.remove(group.ref.id, titleId)
         return ResponseEntity.noContent().build()
     }
@@ -188,8 +186,6 @@ class FilmListController(
         viewer: Long,
         slug: String,
     ): ViewedGroup = group(viewer, slug).takeIf { it.member } ?: throw ApiException(ErrorCode.NOT_FOUND)
-
-    private fun String?.orNl() = if (this == "en") "en" else "nl"
 
     private companion object {
         const val NOT_MODIFIED = 304

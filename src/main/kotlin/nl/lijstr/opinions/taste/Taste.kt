@@ -2,6 +2,8 @@ package nl.lijstr.opinions.taste
 
 import com.github.benmanes.caffeine.cache.Cache
 import com.github.benmanes.caffeine.cache.Caffeine
+import nl.lijstr.catalog.Catalog
+import nl.lijstr.catalog.Lang
 import nl.lijstr.groups.GroupLists
 import nl.lijstr.groups.permission.ContentKind
 import nl.lijstr.groups.permission.VisibilityService
@@ -12,7 +14,6 @@ import nl.lijstr.opinions.calculation.Habits
 import nl.lijstr.opinions.calculation.Match
 import nl.lijstr.opinions.calculation.OtherScore
 import nl.lijstr.opinions.calculation.TasteMatch
-import nl.lijstr.opinions.catalog.CatalogReads
 import nl.lijstr.platform.jooq.Tables.RATING
 import org.jooq.DSLContext
 import org.springframework.context.event.EventListener
@@ -30,7 +31,7 @@ class Taste(
     private val groups: UserGroupsLookup,
     private val groupLists: GroupLists,
     private val visibility: VisibilityService,
-    private val catalog: CatalogReads,
+    private val catalog: Catalog,
 ) {
     private val scoreCache: Cache<Long, Map<Long, Double>> =
         Caffeine
@@ -52,7 +53,12 @@ class Taste(
     ): Map<Long, Double?> {
         if (titleIds.isEmpty()) return emptyMap()
         val mine = scores(viewer)
-        val imdbAll = catalog.imdb(mine.keys + titleIds)
+        val imdbAll =
+            catalog
+                .listMeta(mine.keys + titleIds, Lang.EN)
+                .titles
+                .mapNotNull { (id, meta) -> meta.imdb?.let { id to it.toDouble() } }
+                .toMap()
         val habits =
             Habits(
                 mean = if (mine.isEmpty()) 0.0 else mine.values.average(),

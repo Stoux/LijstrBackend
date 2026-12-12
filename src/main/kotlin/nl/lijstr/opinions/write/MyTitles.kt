@@ -4,21 +4,21 @@ import com.fasterxml.jackson.annotation.JsonValue
 import com.github.benmanes.caffeine.cache.Cache
 import com.github.benmanes.caffeine.cache.Caffeine
 import io.swagger.v3.oas.annotations.media.Schema
+import nl.lijstr.catalog.Catalog
 import nl.lijstr.identity.UserDirectory
 import nl.lijstr.identity.UserRef
 import nl.lijstr.opinions.OpinionChanged
 import nl.lijstr.opinions.calculation.Answer
 import nl.lijstr.opinions.calculation.Scores
+import nl.lijstr.opinions.requireTitle
 import nl.lijstr.platform.error.ApiException
 import nl.lijstr.platform.error.ErrorCode
-import nl.lijstr.platform.jooq.Tables.TITLE
 import nl.lijstr.platform.security.Tokens
 import nl.lijstr.watching.NewWatch
 import nl.lijstr.watching.Watch
 import nl.lijstr.watching.WatchPrecision
 import nl.lijstr.watching.WatchSnapshot
 import nl.lijstr.watching.Watches
-import org.jooq.DSLContext
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Service
@@ -98,7 +98,7 @@ data class LogEntry(
  */
 @Service
 class MyTitles(
-    private val db: DSLContext,
+    private val catalog: Catalog,
     private val store: OpinionStore,
     private val watches: Watches,
     private val users: UserDirectory,
@@ -118,7 +118,7 @@ class MyTitles(
         userId: Long,
         titleId: Long,
     ): MyTitle {
-        requireTitle(titleId)
+        catalog.requireTitle(titleId)
         val state = store.state(userId, titleId)
         val ratings = store.ratings(userId, titleId)
         val latest = ratings.firstOrNull { it.latest }
@@ -239,7 +239,7 @@ class MyTitles(
         titleId: Long,
         change: (OffsetDateTime) -> Unit,
     ): MyTitle {
-        requireTitle(titleId)
+        catalog.requireTitle(titleId)
         val token = Tokens.random()
         val before =
             transactions.execute {
@@ -258,10 +258,6 @@ class MyTitles(
         if (entry.mode == LogMode.UNCHANGED && entry.watch == null) {
             throw ApiException(ErrorCode.BAD_REQUEST, "Nothing to log", "empty_log")
         }
-    }
-
-    private fun requireTitle(titleId: Long) {
-        if (!db.fetchExists(TITLE, TITLE.ID.eq(titleId))) throw ApiException(ErrorCode.NOT_FOUND)
     }
 
     private fun Watch.toView(refs: Map<Long, UserRef>) =

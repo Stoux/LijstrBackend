@@ -84,6 +84,26 @@ class ProfileSearchIntegrationTest : IntegrationTest() {
     }
 
     @Test
+    fun `without a TMDB key the TMDB parts say so, search keeps working`() {
+        val api = loggedIn(fixtures.user())
+        fixtures.movie("Plorkvanger")
+
+        val search = api.get("/api/v1/search?q=plorkvanger")
+        val shelf = api.get("/api/v1/discover/films?shelf=popular")
+        val person = api.get("/api/v1/people/287")
+        val ensure = api.post("/api/v1/titles/ensure", mapOf("kind" to "movie", "tmdbId" to 550))
+
+        assertEquals(200, search.status, "$search")
+        assertEquals(0, search.body["tmdb"].size())
+        listOf(shelf, person, ensure).forEach {
+            assertEquals(503, it.status, "$it")
+            assertEquals("tmdb_off", it.body["reason"].asString())
+        }
+        assertEquals("bad_shelf", api.get("/api/v1/discover/films?shelf=nope").body["reason"].asString())
+        assertEquals("bad_kind", api.get("/api/v1/search?q=plork&kind=book").body["reason"].asString())
+    }
+
+    @Test
     fun `dashboard counts per group`() {
         val me = fixtures.user()
         val kim = fixtures.user()
