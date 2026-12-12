@@ -105,6 +105,8 @@ tasks.withType<Test>().configureEach {
     systemProperty("lijstr.jobs.enabled", "false")
     // A throwaway key, so connection API keys can be encrypted in tests.
     systemProperty("LIJSTR_APP_KEY", "test-only-app-key")
+    // A dead SMTP port: tests capture mail in memory, so a running Mailpit can't hide a real send.
+    systemProperty("spring.mail.port", "1")
 }
 
 val openApiTest = "nl.lijstr.platform.web.OpenApiSpecTest"

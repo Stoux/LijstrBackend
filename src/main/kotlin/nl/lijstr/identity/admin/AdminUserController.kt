@@ -14,6 +14,7 @@ import nl.lijstr.identity.CurrentUsers
 import nl.lijstr.identity.GroupRef
 import nl.lijstr.identity.Permission
 import nl.lijstr.identity.USERNAME_PATTERN
+import nl.lijstr.identity.UserDirectory
 import nl.lijstr.identity.UserGroupsLookup
 import nl.lijstr.identity.account.UserAccount
 import nl.lijstr.identity.account.UserRepository
@@ -36,6 +37,7 @@ data class AdminUser(
     val id: Long,
     val username: String,
     val displayName: String,
+    val initials: String,
     val email: String,
     val permissions: List<Permission>,
     val deactivated: Boolean,
@@ -69,6 +71,7 @@ data class UpdateUserRequest(
 class AdminUserController(
     private val currentUsers: CurrentUsers,
     private val users: UserRepository,
+    private val directory: UserDirectory,
     private val accounts: Accounts,
     private val groups: UserGroupsLookup,
     private val sessionLogin: SessionLogin,
@@ -80,7 +83,8 @@ class AdminUserController(
         currentUsers.requirePermission(Permission.ADMIN)
         val all = users.findAll()
         val permissions = users.permissionsOf(all.map { it.id })
-        return all.map { it.toAdmin(permissions[it.id].orEmpty()) }
+        val initials = initials()
+        return all.map { it.toAdmin(permissions[it.id].orEmpty(), initials) }
     }
 
     @PostMapping("/admin/users")
@@ -135,22 +139,32 @@ class AdminUserController(
 
     private fun get(id: Long): AdminUser {
         val user = users.findById(id) ?: throw ApiException(ErrorCode.NOT_FOUND)
-        return user.toAdmin(users.permissionsOf(id))
+        return user.toAdmin(users.permissionsOf(id), initials())
     }
 
-    private fun UserAccount.toAdmin(permissions: Set<Permission>) =
-        AdminUser(
-            id = id,
-            username = username,
-            displayName = displayName,
-            email = email,
-            permissions = permissions.sortedBy { it.ordinal },
-            deactivated = !active,
-            deactivatedAt = deactivatedAt,
-            createdAt = createdAt,
-            lastSeenAt = lastSeenAt,
-            hasPassword = passwordHash != null,
-            passkeyCount = users.passkeyCount(id),
-            groups = groups.groupsOf(id),
-        )
+    /** Unique across everyone, since the admin list shows them all side by side. */
+    private fun initials(): Map<Long, String> =
+        directory.refs(users.findAll().map { it.id }).associate {
+            it.id to
+                it.initials
+        }
+
+    private fun UserAccount.toAdmin(
+        permissions: Set<Permission>,
+        initials: Map<Long, String>,
+    ) = AdminUser(
+        id = id,
+        username = username,
+        displayName = displayName,
+        initials = initials[id].orEmpty(),
+        email = email,
+        permissions = permissions.sortedBy { it.ordinal },
+        deactivated = !active,
+        deactivatedAt = deactivatedAt,
+        createdAt = createdAt,
+        lastSeenAt = lastSeenAt,
+        hasPassword = passwordHash != null,
+        passkeyCount = users.passkeyCount(id),
+        groups = groups.groupsOf(id),
+    )
 }
