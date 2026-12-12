@@ -4,6 +4,7 @@ import com.github.benmanes.caffeine.cache.Cache
 import com.github.benmanes.caffeine.cache.Caffeine
 import nl.lijstr.catalog.Catalog
 import nl.lijstr.catalog.Lang
+import nl.lijstr.catalog.TitleKind
 import nl.lijstr.groups.GroupLists
 import nl.lijstr.groups.permission.ContentKind
 import nl.lijstr.groups.permission.VisibilityService
@@ -84,6 +85,18 @@ class Taste(
 
     @EventListener
     fun on(event: OpinionChanged) = scoreCache.invalidate(event.userId)
+
+    /** Latest film scores (no shows), for Vergelijk and the profile's "% eens met jou". */
+    fun filmScores(userId: Long): Map<Long, Double> {
+        val all = scores(userId)
+        val films =
+            catalog
+                .listMeta(all.keys, Lang.EN)
+                .titles
+                .filterValues { it.kind == TitleKind.MOVIE }
+                .keys
+        return all.filterKeys { it in films }
+    }
 
     /** Latest title-level scores. */
     fun scores(userId: Long): Map<Long, Double> =
