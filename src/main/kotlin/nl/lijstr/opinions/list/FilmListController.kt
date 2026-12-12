@@ -9,9 +9,11 @@ import nl.lijstr.groups.GroupLists
 import nl.lijstr.groups.permission.ViewedGroup
 import nl.lijstr.groups.permission.VisibilityService
 import nl.lijstr.identity.CurrentUsers
+import nl.lijstr.identity.GroupRef
 import nl.lijstr.identity.ReviewerPins
 import nl.lijstr.identity.UserDirectory
 import nl.lijstr.identity.UserGroupsLookup
+import nl.lijstr.opinions.calculation.Filled
 import nl.lijstr.opinions.calculation.OpenTitle
 import nl.lijstr.platform.error.ApiException
 import nl.lijstr.platform.error.ErrorCode
@@ -41,6 +43,12 @@ data class OutstandingView(
     val forYou: List<OpenEntry>,
     val noScore: List<OpenEntry>,
     val notSeen: List<OpenEntry>,
+)
+
+data class GroupProgress(
+    val group: GroupRef,
+    val open: OpenCounts,
+    val filled: Filled,
 )
 
 data class PinsRequest(
@@ -108,6 +116,21 @@ class FilmListController(
             buckets.noScore.entries(),
             buckets.notSeen.entries(),
         )
+    }
+
+    @GetMapping("/me/dashboard/films")
+    @Operation(
+        operationId = "getDashboardFilms",
+        summary = "Per group with films: open counts and how much you filled in",
+    )
+    fun dashboard(): List<GroupProgress> {
+        val viewer = currentUsers.require().id
+        return coMembers.groupsOf(viewer).mapNotNull { ref ->
+            visibility.visibleGroup(viewer, ref.slug)?.takeIf { it.moviesEnabled }?.let {
+                val overlay = films.overlay(it, viewer)
+                GroupProgress(ref, overlay.open, overlay.filled)
+            }
+        }
     }
 
     @PostMapping("/groups/{slug}/titles/{titleId}")

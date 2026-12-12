@@ -7,6 +7,7 @@ import nl.lijstr.platform.jooq.Tables.WATCH
 import nl.lijstr.platform.jooq.Tables.WATCH_WITH
 import nl.lijstr.platform.jooq.tables.records.WatchRecord
 import org.jooq.DSLContext
+import org.jooq.impl.DSL
 import org.springframework.stereotype.Service
 import java.time.Clock
 import java.time.OffsetDateTime
@@ -171,6 +172,19 @@ class Watches(
         }
     }
 
+    /** Someone's dated title-level watches, newest first, limited to [titleIds] (the diary). */
+    fun diary(
+        userId: Long,
+        titleIds: Collection<Long>?,
+    ): List<Pair<Long, Watch>> =
+        db
+            .selectFrom(WATCH)
+            .where(WATCH.USER_ID.eq(userId), WATCH.EPISODE_ID.isNull, WATCH.WATCHED_AT.isNotNull)
+            .and(titleIds?.let { WATCH.TITLE_ID.eq(DSL.any(*it.toTypedArray())) } ?: DSL.noCondition())
+            .orderBy(WATCH.WATCHED_AT.desc())
+            .limit(DIARY_MAX)
+            .fetch { it.titleId to it.toWatch(emptyList()) }
+
     /** Dated title-level watches of [userIds] on [titleId], newest first, for the timeline. */
     fun datedOn(
         titleId: Long,
@@ -242,4 +256,8 @@ class Watches(
 
     private fun WatchRecord.toWatch(with: List<Long>) =
         Watch(id, watchedAt, WatchPrecision.of(precision), partial, whereKind, with, source)
+
+    private companion object {
+        const val DIARY_MAX = 2_000
+    }
 }

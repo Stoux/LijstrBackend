@@ -184,6 +184,7 @@ class SecurityConfiguration {
                 HttpMethod.GET to "/api/v1/titles/{id}",
                 HttpMethod.GET to "/api/v1/titles/{id}/timeline",
                 HttpMethod.GET to "/api/v1/titles/{id}/comments",
+                HttpMethod.GET to "/api/v1/users/{username}/films",
             )
 
         private fun post(path: String) = PathPatternRequestMatcher.pathPattern(HttpMethod.POST, path)
