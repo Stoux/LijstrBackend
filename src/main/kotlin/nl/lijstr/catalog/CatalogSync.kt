@@ -51,7 +51,8 @@ class CatalogSync(
 
     /**
      * The catalog id for a TMDB title, pulling it in when it's new (shows get the cheap pass; the
-     * episode job fills episodes). Throws `not_found` when TMDB doesn't know the id.
+     * episode job fills episodes). Throws `not_found` when TMDB doesn't know the id and
+     * `service_unavailable` (reason `tmdb_off`) for a new title without a TMDB key.
      */
     fun ensureTitle(
         kind: TitleKind,
@@ -64,6 +65,7 @@ class CatalogSync(
         tmdbId: Long,
     ): Long? {
         store.find(kind, tmdbId)?.let { return it }
+        if (!enabled) throw ApiException(ErrorCode.SERVICE_UNAVAILABLE, "TMDB_API_KEY is not set", reason = TMDB_OFF)
         val id =
             when (kind) {
                 TitleKind.MOVIE -> syncMovie(tmdbId)
@@ -145,9 +147,11 @@ class CatalogSync(
 
     private fun today() = LocalDate.now(AMSTERDAM)
 
-    private companion object {
-        val AMSTERDAM: ZoneId = ZoneId.of("Europe/Amsterdam")
-        const val MAX_CANDIDATES = 5
+    companion object {
+        /** `reason` of the `service_unavailable` a new title gets without a TMDB key. */
+        const val TMDB_OFF = "tmdb_off"
+        private val AMSTERDAM: ZoneId = ZoneId.of("Europe/Amsterdam")
+        private const val MAX_CANDIDATES = 5
     }
 }
 

@@ -64,14 +64,17 @@ class CatalogService(
         imdbId: String?,
     ): Long? =
         meta.findLocal(kind, tmdbId, imdbId)
-            ?: (tmdbId ?: imdbId?.let { sync.findByImdb(kind, it) })?.let { sync.findOrPull(kind, it) }
+            ?: sync
+                .takeIf { it.enabled }
+                ?.let { (tmdbId ?: imdbId?.let { id -> it.findByImdb(kind, id) }) }
+                ?.let { sync.findOrPull(kind, it) }
 
     override fun episode(
         titleId: Long,
         season: Int,
         number: Int,
     ): Long? =
-        meta.episode(titleId, season, number) ?: meta.showTmdbId(titleId)?.let { tmdbId ->
+        meta.episode(titleId, season, number) ?: meta.showTmdbId(titleId)?.takeIf { sync.enabled }?.let { tmdbId ->
             // A season we don't have yet (new on the server before our nightly sync).
             sync.syncEpisodes(titleId, tmdbId, (meta.seasonNumbers(titleId) + season).distinct())
             sync.announce(setOf(titleId))

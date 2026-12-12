@@ -65,7 +65,8 @@ class Discovery(
         lang: Lang,
         kind: TitleKind?,
     ): List<TmdbCard> {
-        if (query.isBlank()) return emptyList()
+        // No TMDB key = TMDB off: nothing to find, not an error.
+        if (query.isBlank() || !tmdb.enabled) return emptyList()
         val hits =
             tmdb.search(query, language(lang)).results.mapNotNull { item ->
                 kindOf(item.mediaType)?.takeIf { kind == null || it == kind }?.let { item to it }
@@ -78,13 +79,17 @@ class Discovery(
         kind: TitleKind,
         lang: Lang,
     ): List<TmdbCard> =
-        cards(tmdb.shelf(SHELVES.getValue(kind to shelf), language(lang)).results.map { it to kind }, lang)
+        if (!tmdb.enabled) {
+            emptyList()
+        } else {
+            cards(tmdb.shelf(SHELVES.getValue(kind to shelf), language(lang)).results.map { it to kind }, lang)
+        }
 
     fun person(
         tmdbPersonId: Long,
         lang: Lang,
     ): PersonCredits? {
-        val person = tmdb.person(tmdbPersonId, language(lang)) ?: return null
+        val person = tmdb.takeIf { it.enabled }?.person(tmdbPersonId, language(lang)) ?: return null
         // TMDB rarely has a Dutch biography.
         val bio = person.biography?.takeIf { it.isNotBlank() } ?: tmdb.person(tmdbPersonId, TmdbClient.EN)?.biography
         val credits =

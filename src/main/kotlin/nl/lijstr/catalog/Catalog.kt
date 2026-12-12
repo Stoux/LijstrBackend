@@ -7,6 +7,8 @@ import java.time.OffsetDateTime
 /**
  * The catalog for other modules: metadata, search, discover, people and external history. Titles
  * always come with [FilmMeta.title] + [FilmMeta.subtitle] from [TitleDisplay] in the asked language.
+ * Without a TMDB key (TMDB off) the live lookups answer empty or null, and only titles already in
+ * the catalog resolve.
  */
 interface Catalog {
     /** List metadata for many titles plus the id-to-name maps the rows point into. Unknown ids are left out. */
@@ -43,7 +45,10 @@ interface Catalog {
         lang: Lang,
     ): List<TmdbCard>
 
-    /** Our id for a TMDB title, pulling it into the catalog when new; `not_found` when TMDB doesn't know it. */
+    /**
+     * Our id for a TMDB title, pulling it into the catalog when new; `not_found` when TMDB doesn't
+     * know it, `service_unavailable` with reason `tmdb_off` for a new title while TMDB is off.
+     */
     fun ensureTitle(
         kind: TitleKind,
         tmdbId: Long,
