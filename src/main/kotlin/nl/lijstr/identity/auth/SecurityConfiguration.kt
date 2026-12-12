@@ -185,6 +185,12 @@ class SecurityConfiguration {
                 HttpMethod.GET to "/api/v1/titles/{id}/timeline",
                 HttpMethod.GET to "/api/v1/titles/{id}/comments",
                 HttpMethod.GET to "/api/v1/users/{username}/films",
+                HttpMethod.GET to "/api/v1/groups/{slug}/shows",
+                HttpMethod.GET to "/api/v1/shows/{id}",
+                HttpMethod.GET to "/api/v1/shows/{id}/seasons/{n}",
+                HttpMethod.GET to "/api/v1/episodes/{id}",
+                // The secret token in the URL is the credential (calendar apps can't log in).
+                HttpMethod.GET to "/api/v1/ical/{token}.ics",
             )
 
         private fun post(path: String) = PathPatternRequestMatcher.pathPattern(HttpMethod.POST, path)

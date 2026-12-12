@@ -1,0 +1,262 @@
+package nl.lijstr.opinions.series
+
+import com.fasterxml.jackson.annotation.JsonInclude
+import nl.lijstr.catalog.Catalog
+import nl.lijstr.groups.GroupLists
+import nl.lijstr.groups.permission.ContentKind
+import nl.lijstr.groups.permission.ViewedGroup
+import nl.lijstr.groups.permission.VisibilityService
+import nl.lijstr.identity.GroupRef
+import nl.lijstr.identity.UserDirectory
+import nl.lijstr.identity.UserGroupsLookup
+import nl.lijstr.identity.UserRef
+import nl.lijstr.opinions.calculation.Answer
+import nl.lijstr.opinions.calculation.Scores
+import nl.lijstr.opinions.calculation.SeasonScores
+import nl.lijstr.opinions.langFor
+import nl.lijstr.opinions.title.ListEntry
+import nl.lijstr.opinions.title.TitleMeta
+import nl.lijstr.opinions.title.Totals
+import nl.lijstr.platform.error.ApiException
+import nl.lijstr.platform.error.ErrorCode
+import nl.lijstr.platform.jooq.Tables.COMMENT
+import nl.lijstr.watching.calculation.Progress
+import org.jooq.DSLContext
+import org.jooq.impl.DSL
+import org.springframework.stereotype.Service
+import java.time.LocalDate
+import java.time.OffsetDateTime
+
+@JsonInclude(JsonInclude.Include.NON_NULL)
+data class SeasonSummary(
+    val n: Int,
+    val name: String?,
+    val airDate: LocalDate?,
+    val episodes: Int,
+    val aired: Int,
+    val poster: String?,
+    /** Vote-weighted mean of the season's episodes on IMDb. */
+    val imdb: Double?,
+)
+
+@JsonInclude(JsonInclude.Include.NON_NULL)
+data class HeatCell(
+    val n: Int,
+    val score: Double?,
+    /** 0 none, 1 explicit, 2 calculated, 3 tentative, 4 thumbs. */
+    val k: Int,
+    val seenPct: Int,
+    val review: Boolean,
+)
+
+/** One row of "Wie vond wat"; `u` null = the IMDb row. */
+@JsonInclude(JsonInclude.Include.NON_NULL)
+data class HeatRow(
+    val u: Long?,
+    val cells: List<HeatCell>,
+)
+
+@JsonInclude(JsonInclude.Include.NON_NULL)
+data class ShowPerson(
+    val user: UserRef,
+    val a: Answer,
+    val w: Boolean,
+    val s: Double?,
+    val sx: Boolean,
+    val review: String?,
+    val spoiler: Boolean,
+    val at: OffsetDateTime?,
+    val progress: Progress,
+    val replies: Int,
+    val lastReplyAt: OffsetDateTime?,
+)
+
+@JsonInclude(JsonInclude.Include.NON_NULL)
+data class ShowDetail(
+    val title: TitleMeta,
+    /** returning, ended or canceled. */
+    val status: String?,
+    val anthology: Boolean,
+    /** aired, or the name of the TMDB episode group in use. */
+    val order: String,
+    val group: GroupRef?,
+    val lists: List<ListEntry>,
+    val seasons: List<SeasonSummary>,
+    val heat: List<HeatRow>,
+    val people: List<ShowPerson>,
+    val totals: Totals,
+    val me: MyShow?,
+)
+
+/** The show page: catalog block, seasons, the people × season heatmap with an IMDb row, everyone's take. */
+@Service
+class ShowPages(
+    private val db: DSLContext,
+    private val catalog: Catalog,
+    private val shows: ShowCatalogReads,
+    private val progress: SeriesProgress,
+    private val scoring: ShowScoring,
+    private val myShows: MyShows,
+    private val visibility: VisibilityService,
+    private val groupLists: GroupLists,
+    private val groups: UserGroupsLookup,
+    private val users: UserDirectory,
+) {
+    fun show(
+        viewer: Long?,
+        titleId: Long,
+        slug: String?,
+    ): ShowDetail {
+        val detail =
+            catalog.detail(titleId, users.langFor(viewer))?.takeIf { it.card.kind.db == "show" }
+                ?: throw ApiException(ErrorCode.NOT_FOUND)
+        val info = shows.info(listOf(titleId)).getValue(titleId)
+        val group = groupFor(viewer, titleId, slug)
+        val listed = viewer?.let(groups::groupsOf) ?: listOfNotNull(group?.ref)
+        val entries = groupLists.entries(titleId, listed.map { it.id })
+        val people = group?.let { visibility.visibleOwners(viewer, ContentKind.SHOWS, it.ref.id) }.orEmpty()
+        val persons = progress.of(people, listOf(titleId))
+        val facts = progress.facts(listOf(titleId))
+        val scores = scoring.of(people, facts, progress.today())
+        val readable = { v: String -> group?.member == true || v == "public" }
+        val others = people - setOfNotNull(viewer)
+        val showPeople = showPeople(titleId, others, persons, scores, readable, group?.member == true)
+        val mine = viewer?.let { myShows.of(it, titleId) }
+        val seriesScores = people.mapNotNull { scores[it to titleId]?.series?.value }
+        val avg = Scores.average(seriesScores)
+        return ShowDetail(
+            title = TitleMeta.of(detail),
+            status = info.status,
+            anthology = info.anthology,
+            order = info.order,
+            group = group?.ref,
+            lists = listed.map { ListEntry(it, it.id in entries, entries[it.id]?.addedBy, entries[it.id]?.addedAt) },
+            seasons = seasons(titleId),
+            heat = heat(titleId, people, persons, scores, readable),
+            people = showPeople,
+            totals =
+                Totals(
+                    mine?.let {
+                        scores[viewer to titleId]?.series?.value
+                    },
+                    avg?.value,
+                    avg?.n ?: 0,
+                    detail.imdb?.rating?.toDouble(),
+                ),
+            me = mine,
+        )
+    }
+
+    fun seasons(titleId: Long): List<SeasonSummary> {
+        val today = progress.today()
+        val episodes = shows.episodes(titleId).groupBy { it.season }
+        return shows.seasons(titleId).map { season ->
+            val eps = episodes[season.number].orEmpty()
+            SeasonSummary(
+                n = season.number,
+                name = season.name,
+                airDate = season.airDate,
+                episodes = maxOf(eps.size, season.episodeCount ?: 0),
+                aired = eps.count { it.airDate?.let { d -> !d.isAfter(today) } ?: false },
+                poster = season.poster,
+                imdb =
+                    SeasonScores.imdbSeason(
+                        eps.mapNotNull { e ->
+                            e.imdb?.let { r -> e.votes?.let { v -> r to v } }
+                        },
+                    ),
+            )
+        }
+    }
+
+    fun groupFor(
+        viewer: Long?,
+        titleId: Long,
+        slug: String?,
+    ): ViewedGroup? {
+        if (slug != null) return visibility.visibleGroup(viewer, slug) ?: throw ApiException(ErrorCode.NOT_FOUND)
+        val mine = viewer?.let(groups::groupsOf).orEmpty()
+        val on = groupLists.entries(titleId, mine.map { it.id }).keys
+        val pick = mine.firstOrNull { it.id in on } ?: mine.firstOrNull()
+        return pick?.let { visibility.visibleGroup(viewer, it.slug) }
+    }
+
+    private fun heat(
+        titleId: Long,
+        people: Set<Long>,
+        persons: Map<Pair<Long, Long>, PersonShow>,
+        scores: Map<Pair<Long, Long>, PersonScores>,
+        readable: (String) -> Boolean,
+    ): List<HeatRow> {
+        val rows =
+            people.sorted().mapNotNull { u ->
+                val person = persons[u to titleId] ?: return@mapNotNull null
+                val score = scores.getValue(u to titleId)
+                if (!person.tracked && score.seriesRating == null) return@mapNotNull null
+                HeatRow(
+                    u,
+                    score.seasons.toSortedMap().map { (n, s) ->
+                        val review =
+                            score.seasonRatings[n]?.let { it.review != null && readable(it.visibility) } ?: false
+                        HeatCell(n, s.value, s.kind.ordinal, person.seasonPct[n] ?: 0, review)
+                    },
+                )
+            }
+        val imdb = seasons(titleId).filter { it.n > 0 && it.imdb != null }.map { HeatCell(it.n, it.imdb, 1, 0, false) }
+        return rows + HeatRow(null, imdb)
+    }
+
+    private fun showPeople(
+        titleId: Long,
+        others: Set<Long>,
+        persons: Map<Pair<Long, Long>, PersonShow>,
+        scores: Map<Pair<Long, Long>, PersonScores>,
+        readable: (String) -> Boolean,
+        member: Boolean,
+    ): List<ShowPerson> {
+        val threads = threads(titleId, others, member)
+        val refs = users.refs(others).associateBy { it.id }
+        return others
+            .mapNotNull { u ->
+                val person = persons[u to titleId] ?: return@mapNotNull null
+                val score = scores.getValue(u to titleId)
+                if (!person.tracked && score.seriesRating == null) return@mapNotNull null
+                val rating = score.seriesRating
+                ShowPerson(
+                    user = refs[u] ?: return@mapNotNull null,
+                    a = person.answer,
+                    w = person.wantToSee,
+                    s = score.series.value,
+                    sx = rating?.score != null,
+                    review = rating?.review?.takeIf { readable(rating.visibility) },
+                    spoiler = rating?.reviewSpoiler ?: false,
+                    at = rating?.createdAt ?: person.progress.lastAt,
+                    progress = person.progress,
+                    replies = threads[u]?.first ?: 0,
+                    lastReplyAt = threads[u]?.second,
+                )
+            }.sortedWith(
+                compareBy({
+                    it.s == null
+                }, { -(it.s ?: 0.0) }, { -it.progress.seen }, { it.user.displayName.lowercase() }),
+            )
+    }
+
+    private fun threads(
+        titleId: Long,
+        people: Set<Long>,
+        member: Boolean,
+    ): Map<Long, Pair<Int, OffsetDateTime>> =
+        if (people.isEmpty()) {
+            emptyMap()
+        } else {
+            db
+                .select(COMMENT.ON_USER_ID, DSL.count(), DSL.max(COMMENT.CREATED_AT))
+                .from(COMMENT)
+                .where(COMMENT.TITLE_ID.eq(titleId), COMMENT.ON_USER_ID.`in`(people), COMMENT.DELETED_AT.isNull)
+                .and(if (member) DSL.noCondition() else COMMENT.VISIBILITY.eq("public"))
+                .groupBy(COMMENT.ON_USER_ID)
+                .fetch()
+                .associate { it.value1() to (it.value2() to it.value3()) }
+        }
+}

@@ -2,6 +2,8 @@ package nl.lijstr.opinions.comment
 
 import com.fasterxml.jackson.annotation.JsonInclude
 import nl.lijstr.catalog.Catalog
+import nl.lijstr.catalog.Lang
+import nl.lijstr.catalog.TitleKind
 import nl.lijstr.groups.permission.ContentKind
 import nl.lijstr.groups.permission.ViewedGroup
 import nl.lijstr.groups.permission.VisibilityService
@@ -10,6 +12,7 @@ import nl.lijstr.identity.UserGroupsLookup
 import nl.lijstr.identity.UserRef
 import nl.lijstr.opinions.OpinionChanged
 import nl.lijstr.opinions.requireTitle
+import nl.lijstr.opinions.series.ShowCatalogReads
 import nl.lijstr.platform.error.ApiException
 import nl.lijstr.platform.error.ErrorCode
 import nl.lijstr.platform.jooq.Tables.COMMENT
@@ -17,6 +20,7 @@ import nl.lijstr.platform.jooq.Tables.RATING
 import nl.lijstr.platform.jooq.tables.records.CommentRecord
 import org.jooq.Condition
 import org.jooq.DSLContext
+import org.jooq.impl.DSL
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Service
 import java.time.Clock
@@ -45,6 +49,11 @@ sealed interface Thread {
     ) : Thread
 
     data object Discussion : Thread
+
+    /** An episode's talk, with one level of replies like the discussion. */
+    data class Episode(
+        val episodeId: Long,
+    ) : Thread
 }
 
 data class NewComment(
@@ -63,6 +72,7 @@ data class NewComment(
 class Comments(
     private val db: DSLContext,
     private val catalog: Catalog,
+    private val shows: ShowCatalogReads,
     private val visibility: VisibilityService,
     private val users: UserDirectory,
     private val coMembers: UserGroupsLookup,
@@ -75,20 +85,14 @@ class Comments(
         titleId: Long,
         thread: Thread,
     ): List<Comment> {
-        val visible = visibility.visibleOwners(viewer, ContentKind.MOVIES, group.ref.id)
+        val visible = visibility.visibleOwners(viewer, kindOf(titleId), group.ref.id)
         if (thread is Thread.Person && thread.userId !in visible) throw ApiException(ErrorCode.NOT_FOUND)
         val records =
             db
                 .selectFrom(COMMENT)
                 .where(COMMENT.TITLE_ID.eq(titleId), where(thread), COMMENT.AUTHOR_ID.`in`(visible))
-                .and(
-                    if (group.member) {
-                        org.jooq.impl.DSL
-                            .noCondition()
-                    } else {
-                        COMMENT.VISIBILITY.eq("public")
-                    },
-                ).orderBy(COMMENT.CREATED_AT, COMMENT.ID)
+                .and(if (group.member) DSL.noCondition() else COMMENT.VISIBILITY.eq("public"))
+                .orderBy(COMMENT.CREATED_AT, COMMENT.ID)
                 .fetch()
         val refs = users.refs(records.map { it.authorId }.toSet()).associateBy { it.id }
         return records.mapNotNull { record -> refs[record.authorId]?.let { record.toComment(it) } }
@@ -111,6 +115,11 @@ class Comments(
                 Thread.Discussion -> {
                     null
                 }
+
+                is Thread.Episode -> {
+                    if (shows.episode(thread.episodeId)?.titleId != titleId) throw ApiException(ErrorCode.NOT_FOUND)
+                    null
+                }
             }
         comment.parentId?.let { requireParent(it, titleId, thread) }
         val record =
@@ -118,6 +127,7 @@ class Comments(
                 authorId = author
                 this.titleId = titleId
                 onUserId = (thread as? Thread.Person)?.userId
+                episodeId = (thread as? Thread.Episode)?.episodeId
                 this.ratingId = ratingId
                 parentId = comment.parentId
                 bodyMd = comment.bodyMd.trim()
@@ -180,7 +190,7 @@ class Comments(
         thread: Thread,
     ) {
         val ok =
-            thread == Thread.Discussion &&
+            thread !is Thread.Person &&
                 db.fetchExists(
                     COMMENT,
                     COMMENT.ID.eq(parentId),
@@ -216,6 +226,19 @@ class Comments(
                     .and(COMMENT.SEASON_ID.isNull)
                     .and(COMMENT.EPISODE_ID.isNull)
             }
+
+            is Thread.Episode -> {
+                COMMENT.EPISODE_ID.eq(thread.episodeId).and(COMMENT.ON_USER_ID.isNull)
+            }
+        }
+
+    private fun kindOf(titleId: Long): ContentKind =
+        if (catalog.listMeta(listOf(titleId), Lang.EN).titles[titleId]?.kind ==
+            TitleKind.SHOW
+        ) {
+            ContentKind.SHOWS
+        } else {
+            ContentKind.MOVIES
         }
 
     private fun CommentRecord.toComment(author: UserRef): Comment {
