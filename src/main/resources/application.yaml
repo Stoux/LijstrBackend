@@ -61,6 +61,14 @@ logging:
     # The spec is public on purpose (the frontend generates its client from it).
     org.springdoc.core.events.SpringDocAppInitializer: error
 
+lijstr:
+  external:
+    tmdb:
+      api-key: ${TMDB_API_KEY:}
+    mdblist:
+      # Empty key turns the MDBList job off.
+      api-key: ${MDBLIST_API_KEY:}
+
 sentry:
   # Empty DSN disables Sentry.
   dsn: ${SENTRY_DSN:}

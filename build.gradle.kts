@@ -60,6 +60,7 @@ dependencies {
     implementation(libs.sentry.logback)
     implementation(libs.jackson.module.kotlin)
     implementation(libs.kotlin.reflect)
+    implementation(libs.caffeine)
     runtimeOnly(libs.flyway.postgresql)
     runtimeOnly(libs.postgresql)
 
