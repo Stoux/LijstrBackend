@@ -1,9 +1,12 @@
 package nl.lijstr.opinions
 
 import nl.lijstr.identity.Permission
+import nl.lijstr.integrations.PlaybackLogged
 import nl.lijstr.support.ApiClient
 import nl.lijstr.support.IntegrationTest
 import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.http.HttpMethod
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders
 import kotlin.test.assertEquals
@@ -11,6 +14,9 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class FilmListIntegrationTest : IntegrationTest() {
+    @Autowired
+    private lateinit var events: ApplicationEventPublisher
+
     @Test
     fun `members get the whole list in one call with everyone's answers`() {
         val me = fixtures.user()
@@ -74,6 +80,19 @@ class FilmListIntegrationTest : IntegrationTest() {
 
         assertEquals(304, same)
         assertEquals(200, changed)
+    }
+
+    @Test
+    fun `a logged playback changes the ETag too`() {
+        val me = fixtures.user()
+        val (groupId, slug) = fixtures.group(members = arrayOf(me))
+        val film = fixtures.movie("Testfilm", 2020, 7.0, null, groupId)
+        val api = loggedIn(me)
+        val etag = api.get("/api/v1/groups/$slug/films").raw.getHeader("ETag")!!
+
+        events.publishEvent(PlaybackLogged(me.id, film))
+
+        assertEquals(200, conditional(api, "/api/v1/groups/$slug/films", etag))
     }
 
     @Test
