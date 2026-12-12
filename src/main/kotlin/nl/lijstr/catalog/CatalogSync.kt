@@ -41,6 +41,12 @@ class CatalogSync(
         return store.upsert(snapshot, preferredId)
     }
 
+    /** The old Lijstr Dutch title, used only when TMDB has no Dutch title. */
+    fun fallbackDutchTitle(
+        titleId: Long,
+        dutchTitle: String,
+    ) = store.fallbackDutchTitle(titleId, dutchTitle)
+
     /** The cheap show pass: details and seasons, episodes come later from the episode job. */
     fun syncShow(tmdbId: Long): Long? {
         val show = tmdb.show(tmdbId) ?: return null
@@ -78,6 +84,11 @@ class CatalogSync(
             .take(MAX_CANDIDATES)
 
     private fun ensureGenres(genres: List<GenreSnapshot>) {
+        if (knownGenres.isNotEmpty() && genres.all { it.id in knownGenres }) return
+        synchronized(knownGenres) { fillGenres(genres) }
+    }
+
+    private fun fillGenres(genres: List<GenreSnapshot>) {
         if (knownGenres.isEmpty()) knownGenres += genreStore.known()
         if (genres.all { it.id in knownGenres }) return
         val listed =

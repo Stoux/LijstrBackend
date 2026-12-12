@@ -64,6 +64,7 @@ dependencies {
     implementation(libs.jackson.module.kotlin)
     implementation(libs.kotlin.reflect)
     implementation(libs.caffeine)
+    implementation(libs.mysql)
     runtimeOnly(libs.flyway.postgresql)
     runtimeOnly(libs.postgresql)
 
@@ -75,6 +76,7 @@ dependencies {
     testImplementation(libs.spring.modulith.docs)
     testImplementation(libs.testcontainers.postgresql)
     testImplementation(libs.testcontainers.junit)
+    testImplementation(libs.testcontainers.mysql)
     testImplementation(libs.kotlin.test.junit5)
     testImplementation(libs.mockk)
     testRuntimeOnly(libs.junit.launcher)

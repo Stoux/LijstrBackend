@@ -34,6 +34,8 @@ postgresql = { module = "org.postgresql:postgresql" }
 jackson-module-kotlin = { module = "tools.jackson.module:jackson-module-kotlin" }
 kotlin-reflect = { module = "org.jetbrains.kotlin:kotlin-reflect" }
 caffeine = { module = "com.github.ben-manes.caffeine:caffeine" }
+# The legacy MySQL dump, importer only.
+mysql = { module = "com.mysql:mysql-connector-j" }
 spring-modulith-starter-core = { module = "org.springframework.modulith:spring-modulith-starter-core" }
 springdoc-webmvc-api = { module = "org.springdoc:springdoc-openapi-starter-webmvc-api", version.ref = "springdoc" }
 sentry-spring-boot = { module = "io.sentry:sentry-spring-boot-4-starter", version.ref = "sentry" }
@@ -47,6 +49,7 @@ spring-modulith-starter-test = { module = "org.springframework.modulith:spring-m
 spring-modulith-docs = { module = "org.springframework.modulith:spring-modulith-docs" }
 testcontainers-postgresql = { module = "org.testcontainers:testcontainers-postgresql" }
 testcontainers-junit = { module = "org.testcontainers:testcontainers-junit-jupiter" }
+testcontainers-mysql = { module = "org.testcontainers:testcontainers-mysql" }
 kotlin-test-junit5 = { module = "org.jetbrains.kotlin:kotlin-test-junit5" }
 mockk = { module = "io.mockk:mockk", version.ref = "mockk" }
 junit-launcher = { module = "org.junit.platform:junit-platform-launcher" }

@@ -39,6 +39,19 @@ class TitleStore(
             id
         }
 
+    /** Sets the Dutch title only where TMDB has none (the stored one is still the original title). */
+    fun fallbackDutchTitle(
+        titleId: Long,
+        dutchTitle: String,
+    ) {
+        dsl
+            .update(TITLE_TEXT)
+            .set(TITLE_TEXT.TITLE, dutchTitle)
+            .where(TITLE_TEXT.TITLE_ID.eq(titleId), TITLE_TEXT.LANG.eq(Lang.NL.code))
+            .and(TITLE_TEXT.TITLE.eq(DSL.select(TITLE.ORIGINAL_TITLE).from(TITLE).where(TITLE.ID.eq(titleId))))
+            .execute()
+    }
+
     /** Full episode lists; TVmaze dates stay when TVmaze set them. */
     fun upsertEpisodes(
         titleId: Long,
@@ -190,7 +203,8 @@ class TitleStore(
         db.deleteFrom(CREDIT).where(CREDIT.TITLE_ID.eq(id)).execute()
         if (credits.isEmpty()) return
         val personIds = mutableMapOf<Int, Long>()
-        credits.distinctBy { it.personTmdbId }.chunked(BATCH).forEach { chunk ->
+        // Shared rows are upserted in id order, so parallel syncs lock them in the same order (no deadlocks).
+        credits.distinctBy { it.personTmdbId }.sortedBy { it.personTmdbId }.chunked(BATCH).forEach { chunk ->
             chunk
                 .fold(db.insertInto(PERSON, PERSON.TMDB_ID, PERSON.NAME, PERSON.PROFILE_PATH)) { q, c ->
                     q.values(c.personTmdbId, c.name, c.profilePath)
@@ -236,6 +250,7 @@ class TitleStore(
         if (providers.isEmpty()) return
         providers
             .distinctBy { it.id }
+            .sortedBy { it.id }
             .fold(db.insertInto(PROVIDER, PROVIDER.ID, PROVIDER.NAME, PROVIDER.LOGO_PATH)) { q, p ->
                 q.values(p.id, p.name, p.logoPath)
             }.onConflict(PROVIDER.ID)
