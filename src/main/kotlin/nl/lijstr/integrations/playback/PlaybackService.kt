@@ -4,12 +4,16 @@ import nl.lijstr.catalog.Catalog
 import nl.lijstr.catalog.TitleKind
 import nl.lijstr.identity.Permission
 import nl.lijstr.identity.UserDirectory
+import nl.lijstr.integrations.PlaybackSuggested
 import nl.lijstr.integrations.connection.AccountStore
 import nl.lijstr.integrations.connection.Connection
 import nl.lijstr.integrations.connection.ConnectionStore
 import nl.lijstr.integrations.server.RawPlay
 import org.slf4j.LoggerFactory
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Service
+import org.springframework.transaction.support.TransactionSynchronization
+import org.springframework.transaction.support.TransactionSynchronizationManager
 
 data class PlaybackOutcome(
     val suggested: Int = 0,
@@ -43,6 +47,7 @@ class PlaybackService(
     private val store: PlaybackStore,
     private val catalog: Catalog,
     private val users: UserDirectory,
+    private val events: ApplicationEventPublisher,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -154,9 +159,27 @@ class PlaybackService(
             PlaybackDecision.New -> {
                 val id = store.newSuggestion(userId, titleId, episodeId, connection.id)
                 store.insertPlay(connection.id, userId, play.serverItemId, titleId, episodeId, play.playedAt, id)
-                if (autoLog(connection, id)) PlaybackOutcome(logged = 1) else PlaybackOutcome(suggested = 1)
+                if (autoLog(connection, id)) {
+                    PlaybackOutcome(logged = 1)
+                } else {
+                    afterCommit(PlaybackSuggested(userId, id, titleId, listOfNotNull(episodeId)))
+                    PlaybackOutcome(suggested = 1)
+                }
             }
         }.also { log.debug("Playback {} on connection {}: {}", play.serverItemId, connection.id, it) }
+    }
+
+    /** Listeners only hear about stored suggestions: after the commit when there's a transaction. */
+    private fun afterCommit(event: PlaybackSuggested) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(
+                object : TransactionSynchronization {
+                    override fun afterCommit() = events.publishEvent(event)
+                },
+            )
+        } else {
+            events.publishEvent(event)
+        }
     }
 
     /** With auto-log on, the suggestion is confirmed at once (kept as history, not in the inbox). */
