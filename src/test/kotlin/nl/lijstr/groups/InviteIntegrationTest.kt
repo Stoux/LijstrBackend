@@ -86,48 +86,44 @@ class InviteIntegrationTest : IntegrationTest() {
     }
 
     @Test
-    fun `a deactivated account comes back through an existing-account invite`() {
+    fun `an active account claims an existing-account invite with its password`() {
         val admin = loggedIn(fixtures.admin())
         val (groupId, slug) = fixtures.group()
-        val returning = fixtures.user(deactivated = true)
+        val user = fixtures.user()
         val invite = createInvite(admin, mapOf("groupId" to groupId, "forExistingUser" to true))
         val path = "/api/v1/invites/${tokenOf(invite)}/accept-existing"
-        assertEquals("account_deactivated", client().login(returning.username, returning.password).errorCode())
 
-        val wrong = client().post(path, mapOf("login" to returning.username, "password" to "fout-wachtwoord"))
+        val wrong = client().post(path, mapOf("login" to user.username, "password" to "fout-wachtwoord"))
         assertEquals("invalid_credentials", wrong.errorCode())
 
         val browser = client()
-        val accepted = browser.post(path, mapOf("login" to returning.email, "password" to returning.password))
+        val accepted = browser.post(path, mapOf("login" to user.email, "password" to user.password))
 
         assertEquals(200, accepted.status, accepted.toString())
-        assertEquals(returning.id, accepted.body["id"].asLong())
+        assertEquals(user.id, accepted.body["id"].asLong())
         assertEquals(listOf(slug), accepted.body["groups"].values().map { it["slug"].asString() })
         assertEquals(200, browser.get("/api/v1/me").status)
-        assertEquals(200, client().login(returning.username, returning.password).status)
-        val again = client().post(path, mapOf("login" to returning.username, "password" to returning.password))
+        val again = client().post(path, mapOf("login" to user.username, "password" to user.password))
         assertEquals("used", again.body["reason"].asString())
     }
 
     @Test
-    fun `only an existing-account invite for them brings a deactivated account back`() {
+    fun `no invite brings a deactivated account back, only an admin does`() {
         val admin = loggedIn(fixtures.admin())
-        val returning = fixtures.user(deactivated = true)
+        val gone = fixtures.user(deactivated = true)
+        val credentials = mapOf("login" to gone.username, "password" to gone.password)
         val plain = createInvite(admin, emptyMap())
-        val someoneElse = createInvite(admin, mapOf("forExistingUser" to true, "email" to "iemand-anders@lijstr.test"))
-        val theirs = createInvite(admin, mapOf("forExistingUser" to true, "email" to returning.email.uppercase()))
-        val credentials = mapOf("login" to returning.username, "password" to returning.password)
+        val theirs = createInvite(admin, mapOf("forExistingUser" to true, "email" to gone.email))
 
-        val viaPlain = client().post("/api/v1/invites/${tokenOf(plain)}/accept-existing", credentials)
-        val viaOther = client().post("/api/v1/invites/${tokenOf(someoneElse)}/accept-existing", credentials)
+        listOf(plain, theirs).forEach {
+            val refused = client().post("/api/v1/invites/${tokenOf(it)}/accept-existing", credentials)
+            assertEquals("account_deactivated", refused.errorCode())
+        }
 
-        assertEquals("not_for_account", viaPlain.body["reason"].asString())
-        assertEquals("not_for_account", viaOther.body["reason"].asString())
-        assertEquals("account_deactivated", client().login(returning.username, returning.password).errorCode())
-        assertEquals(200, client().post("/api/v1/invites/${tokenOf(theirs)}/accept-existing", credentials).status)
+        assertEquals("account_deactivated", client().login(gone.username, gone.password).errorCode())
         val active = fixtures.user()
         val forActive = mapOf("login" to active.username, "password" to active.password)
-        assertEquals(200, client().post("/api/v1/invites/${tokenOf(plain)}/accept-existing", forActive).status)
+        assertEquals(200, client().post("/api/v1/invites/${tokenOf(theirs)}/accept-existing", forActive).status)
     }
 
     @Test

@@ -30,7 +30,6 @@ data class AccountRequest(
 
 data class VerifiedAccount(
     val id: Long,
-    val email: String,
     val active: Boolean,
 )
 
@@ -81,10 +80,7 @@ class Accounts(
         login: String,
         password: String,
         ip: String,
-    ): VerifiedAccount = passwordCheck.verify(login, password, ip).let { VerifiedAccount(it.id, it.email, it.active) }
-
-    /** Undoes a deactivation; the account's data never went anywhere. */
-    fun reactivate(userId: Long) = users.setDeactivated(userId, null)
+    ): VerifiedAccount = passwordCheck.verify(login, password, ip).let { VerifiedAccount(it.id, it.active) }
 
     /** Rate limit for accepting invites, counted per IP over failed (invalid) attempts. */
     fun guardInviteAccept(ip: String) = attempts.checkInviteAccept(ip)

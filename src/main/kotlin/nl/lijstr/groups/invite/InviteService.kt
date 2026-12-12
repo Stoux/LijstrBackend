@@ -132,10 +132,8 @@ class InviteService(
     }
 
     /**
-     * Logged out: proves the account with its password, then claims the invite. This is how
-     * deactivated people come back (import-mapping.md): the account is reactivated and logged in,
-     * but only by an invite for existing users that isn't addressed to someone else. The plain
-     * password login keeps refusing them.
+     * Logged out: proves the account with its password, then claims the invite and logs in.
+     * Deactivated accounts are refused like at the login: only an admin reactivates.
      */
     fun acceptWithPassword(
         token: String,
@@ -148,10 +146,9 @@ class InviteService(
         accounts.guardInviteAccept(ip)
         val invite = pendingRecorded(token, ip, newAccount = false)
         val account = accounts.verifyPassword(login, password, ip)
-        if (!account.active) requireReactivation(invite, account.email, ip, account.id)
+        if (!account.active) refuseDeactivated(ip, account.id)
         transactions.executeWithoutResult {
             if (!invites.claim(invite.id, account.id, now())) throw invalid("used")
-            if (!account.active) accounts.reactivate(account.id)
             invite.groupId?.let { groups.addMember(it, account.id) }
         }
         accounts.recordInviteAccept(ip, account.id, success = true)
@@ -173,16 +170,12 @@ class InviteService(
             throw e
         }
 
-    private fun requireReactivation(
-        invite: InviteRow,
-        email: String,
+    private fun refuseDeactivated(
         ip: String,
         userId: Long,
-    ) {
-        val addressed = invite.email?.trim()?.equals(email.trim(), ignoreCase = true) ?: true
-        if (invite.forExistingUser && addressed) return
-        accounts.recordInviteAccept(ip, userId, success = false, reason = "not_for_account")
-        throw invalid("not_for_account")
+    ): Nothing {
+        accounts.recordInviteAccept(ip, userId, success = false, reason = "deactivated")
+        throw ApiException(ErrorCode.ACCOUNT_DEACTIVATED)
     }
 
     private fun pending(token: String): InviteRow {
