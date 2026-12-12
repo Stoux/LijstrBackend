@@ -86,7 +86,7 @@ class CalendarFeeds(
                     "DTSTAMP:$stamp",
                     start,
                     "SUMMARY:${escape("${item.show.title} S${ep.s}E${ep.e}$name")}",
-                    "URL:${properties.link("/serie/${item.show.id}")}",
+                    "URL:${properties.link("/series/${item.show.id}/aflevering/${ep.id}")}",
                     "END:VEVENT",
                 )
             }

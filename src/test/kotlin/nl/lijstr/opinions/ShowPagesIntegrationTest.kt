@@ -161,6 +161,7 @@ class ShowPagesIntegrationTest : IntegrationTest() {
         assertTrue(text.startsWith("BEGIN:VCALENDAR\r\n"), text)
         assertTrue("UID:episode-${watching.ep(2, 2)}@lijstr.nl" in text, text)
         assertTrue("SUMMARY:Kijk ik S2E2 · S2E2" in text, text)
+        assertTrue("URL:https://lijstr.test/series/${watching.id}/aflevering/${watching.ep(2, 2)}\r\n" in text, text)
         api.delete("/api/v1/me/ical")
         assertEquals(404, client().get("/api/v1/ical/$token.ics").status)
         assertEquals(
