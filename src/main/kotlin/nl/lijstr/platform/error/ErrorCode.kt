@@ -39,6 +39,10 @@ enum class ErrorCode(
     EMAIL_TAKEN("email_taken", HttpStatus.CONFLICT, "E-mail address taken"),
     TOKEN_INVALID("token_invalid", HttpStatus.BAD_REQUEST, "Link invalid or expired"),
     INVITE_INVALID("invite_invalid", HttpStatus.BAD_REQUEST, "Invite invalid"),
+
+    // Integrations: the server didn't answer or refused the key; the user isn't linked on Seerr.
+    CONNECTION_FAILED("connection_failed", HttpStatus.BAD_REQUEST, "Server connection failed"),
+    NOT_MAPPED("not_mapped", HttpStatus.BAD_REQUEST, "No linked server account"),
     ;
 
     val type: URI get() = URI.create("$TYPE_BASE$code")

@@ -77,6 +77,7 @@ dependencies {
     testImplementation(libs.testcontainers.postgresql)
     testImplementation(libs.testcontainers.junit)
     testImplementation(libs.testcontainers.mysql)
+    testImplementation(libs.wiremock)
     testImplementation(libs.kotlin.test.junit5)
     testImplementation(libs.mockk)
     testImplementation(libs.webauthn4j.test)
@@ -102,6 +103,8 @@ tasks.withType<Test>().configureEach {
     systemProperty("lijstr.openapi.output", openApiOutput.get().asFile.absolutePath)
     // Tests call jobs directly, never on a schedule.
     systemProperty("lijstr.jobs.enabled", "false")
+    // A throwaway key, so connection API keys can be encrypted in tests.
+    systemProperty("LIJSTR_APP_KEY", "test-only-app-key")
 }
 
 val openApiTest = "nl.lijstr.platform.web.OpenApiSpecTest"

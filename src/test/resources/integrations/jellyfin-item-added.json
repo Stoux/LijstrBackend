@@ -1,0 +1,12 @@
+{
+  "ServerId": "0f1e2d3c4b5a69788796a5b4c3d2e1f0",
+  "ServerName": "testserver",
+  "NotificationType": "ItemAdded",
+  "UtcTimestamp": "2026-12-11T03:12:00.0000000Z",
+  "Name": "Another Test Movie",
+  "ItemId": "aaaa000000000000000000000000m002",
+  "ItemType": "Movie",
+  "Year": 2001,
+  "Provider_tmdb": "407",
+  "Provider_imdb": "tt0000407"
+}

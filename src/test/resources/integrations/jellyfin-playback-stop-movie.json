@@ -1,0 +1,21 @@
+{
+  "ServerId": "0f1e2d3c4b5a69788796a5b4c3d2e1f0",
+  "ServerName": "testserver",
+  "ServerVersion": "10.10.7",
+  "NotificationType": "PlaybackStop",
+  "UtcTimestamp": "2026-12-10T20:58:02.0000000Z",
+  "Name": "Test Movie",
+  "ItemId": "aaaa000000000000000000000000m001",
+  "ItemType": "Movie",
+  "RunTimeTicks": 72000000000,
+  "Year": 1995,
+  "Provider_tmdb": "406",
+  "Provider_imdb": "tt0113247",
+  "PlaybackPositionTicks": 71000000000,
+  "IsPaused": false,
+  "PlayedToCompletion": true,
+  "DeviceName": "Browser",
+  "ClientName": "Jellyfin Web",
+  "NotificationUsername": "kasper",
+  "UserId": "bbbb0000000000000000000000000001"
+}

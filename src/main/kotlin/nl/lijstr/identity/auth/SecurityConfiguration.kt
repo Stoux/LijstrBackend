@@ -65,6 +65,8 @@ class SecurityConfiguration {
         http.csrf {
             it.spa()
             it.csrfTokenRepository(csrfTokenRepository)
+            // Media servers post here with the token in the URL as their only credential.
+            it.ignoringRequestMatchers(PathPatternRequestMatcher.pathPattern(HttpMethod.POST, WEBHOOKS))
         }
         http {
             authorizeHttpRequests {
@@ -163,6 +165,7 @@ class SecurityConfiguration {
 
     companion object {
         const val WEBAUTHN = "/api/v1/auth/webauthn"
+        const val WEBHOOKS = "/api/v1/webhooks/{token}"
 
         val PUBLIC_ROUTES =
             listOf(
@@ -179,6 +182,7 @@ class SecurityConfiguration {
                 // Logged in, or logged out with login + password (reactivates a deactivated account).
                 HttpMethod.POST to "/api/v1/invites/{token}/accept-existing",
                 HttpMethod.GET to "/api/v1/groups/{slug}",
+                HttpMethod.POST to WEBHOOKS,
             )
 
         private fun post(path: String) = PathPatternRequestMatcher.pathPattern(HttpMethod.POST, path)
