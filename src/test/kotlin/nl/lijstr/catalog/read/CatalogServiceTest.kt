@@ -87,6 +87,24 @@ class CatalogServiceTest(
     }
 
     @Test
+    fun `refresh, and rematch to another TMDB movie and back`() {
+        assertTrue(sync.refresh(haine))
+        val taken = assertThrows<ApiException> { sync.rematch(parasite, 406) }
+        assertEquals(CatalogSync.TMDB_TAKEN, taken.reason)
+        assertEquals(parasite, sync.existing(TitleKind.MOVIE, 496243))
+
+        val other = mapper.readValue(fixture("tmdb/movie-406.json"), TmdbMovie::class.java).copy(id = 4_060_000)
+        every { tmdb.movie(4_060_000) } returns other
+        assertEquals(406, sync.rematch(haine, 4_060_000))
+        assertEquals(haine, sync.existing(TitleKind.MOVIE, 4_060_000))
+        assertEquals(null, sync.existing(TitleKind.MOVIE, 406))
+        assertEquals(4_060_000, sync.rematch(haine, 406))
+        assertEquals(406, sync.rematch(haine, 406))
+        assertThrows<ApiException> { sync.rematch(severance, 1) }
+        assertThrows<ApiException> { sync.refresh(-1) }
+    }
+
+    @Test
     fun `detail for the title page`() {
         val detail = assertNotNull(catalog.detail(haine, Lang.NL))
 

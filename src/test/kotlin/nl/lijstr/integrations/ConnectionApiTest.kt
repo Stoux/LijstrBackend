@@ -82,6 +82,18 @@ class ConnectionApiTest : IntegrationsTestBase() {
                 .first { it["serverUserId"].asString() == "u1" }["state"]
                 .asString(),
         )
+        assertEquals(
+            1,
+            db.fetchCount(
+                nl.lijstr.platform.jooq.Tables.AUDIT_LOG,
+                nl.lijstr.platform.jooq.Tables.AUDIT_LOG.ACTION
+                    .eq("account.confirmed")
+                    .and(
+                        nl.lijstr.platform.jooq.Tables.AUDIT_LOG.TARGET_ID
+                            .eq(id),
+                    ),
+            ),
+        )
         // A fresh pull keeps it; confirming the same person on another account moves them.
         owner.get("/api/v1/connections/$id/accounts")
         owner.putJson("/api/v1/connections/$id/accounts/u2", mapping(mate.id, "confirmed"))

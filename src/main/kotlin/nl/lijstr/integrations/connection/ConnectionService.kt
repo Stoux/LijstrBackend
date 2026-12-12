@@ -10,6 +10,8 @@ import nl.lijstr.integrations.server.ServerInfo
 import nl.lijstr.integrations.server.ServerUser
 import nl.lijstr.integrations.server.Servers
 import nl.lijstr.platform.LijstrProperties
+import nl.lijstr.platform.audit.AuditLog
+import nl.lijstr.platform.audit.AuditTarget
 import nl.lijstr.platform.error.ApiException
 import nl.lijstr.platform.error.ErrorCode
 import org.springframework.stereotype.Service
@@ -31,6 +33,7 @@ class ConnectionService(
     private val secrets: SecretBox,
     private val visibility: VisibilityService,
     private val properties: LijstrProperties,
+    private val audit: AuditLog,
 ) {
     /** The wizard's "Verbinding testen": nothing is stored. */
     fun test(
@@ -159,6 +162,15 @@ class ConnectionService(
         }
         val target = if (state == MappingState.REJECTED) null else userId
         if (!accounts.set(owner.id, c.kind, serverUserId, target, state)) throw ApiException(ErrorCode.NOT_FOUND)
+        if (state != MappingState.SUGGESTED) {
+            // Linking a server account decides whose watches get logged: the audit log shows it (OPEN-QUESTIONS §28).
+            audit.record(
+                owner.id,
+                "account.${state.db}",
+                AuditTarget("connection", c.id),
+                after = mapOf("serverUserId" to serverUserId, "userId" to target),
+            )
+        }
         return accounts.list(owner.id, c.kind)
     }
 

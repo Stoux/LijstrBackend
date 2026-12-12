@@ -4,6 +4,11 @@ spring:
   threads:
     virtual:
       enabled: true
+  # Feedback screenshots are the only uploads (3 MB max, checked again in code).
+  servlet:
+    multipart:
+      max-file-size: 3MB
+      max-request-size: 4MB
   datasource:
     url: ${LIJSTR_DB_URL:}
     username: ${LIJSTR_DB_USER:}
@@ -66,6 +71,7 @@ lijstr:
       # Just past midnight, so 1 January freezes last year's cards first thing.
       yir: "0 30 0 * * *"
       movie-night-purge: "0 45 4 * * *"
+      audit-retention: "0 50 4 * * *"
 
 management:
   server:

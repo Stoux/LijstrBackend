@@ -43,6 +43,32 @@ class TitleStore(
             id
         }
 
+    /** A title's kind and TMDB id. */
+    fun tmdbOf(titleId: Long): Pair<TitleKind, Long>? =
+        dsl
+            .select(TITLE.KIND, TITLE.TMDB_ID)
+            .from(TITLE)
+            .where(TITLE.ID.eq(titleId))
+            .fetchOne { TitleKind.of(it.value1()!!) to it.value2()!!.toLong() }
+
+    /**
+     * Points a title at another TMDB id (a wrong match), dropping what came from the old one's IMDb
+     * entry; the next sync fills it in for the new one.
+     */
+    fun retarget(
+        titleId: Long,
+        tmdbId: Long,
+    ) {
+        dsl
+            .update(TITLE)
+            .set(TITLE.TMDB_ID, tmdbId.toInt())
+            .setNull(TITLE.IMDB_ID)
+            .setNull(TITLE.IMDB_RATING)
+            .setNull(TITLE.IMDB_VOTES)
+            .where(TITLE.ID.eq(titleId))
+            .execute()
+    }
+
     fun find(
         kind: TitleKind,
         tmdbId: Long,

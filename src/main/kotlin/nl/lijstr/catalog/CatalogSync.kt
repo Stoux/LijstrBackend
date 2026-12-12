@@ -83,6 +83,63 @@ class CatalogSync(
         if (titleIds.isNotEmpty()) events.publishEvent(TitlesRefreshed(titleIds))
     }
 
+    /** Our title already on that TMDB id, if any. */
+    fun existing(
+        kind: TitleKind,
+        tmdbId: Long,
+    ): Long? = store.find(kind, tmdbId)
+
+    /** Re-fetches a title from TMDB now (admin "Vernieuwen"); false when TMDB no longer knows it. */
+    fun refresh(titleId: Long): Boolean {
+        val (kind, tmdbId) = store.tmdbOf(titleId) ?: throw ApiException(ErrorCode.NOT_FOUND)
+        requireTmdb()
+        val id =
+            when (kind) {
+                TitleKind.MOVIE -> syncMovie(tmdbId)
+                TitleKind.SHOW -> syncShow(tmdbId)
+            }
+        id?.let { announce(setOf(it)) }
+        return id != null
+    }
+
+    /**
+     * "Verkeerde match herstellen": the film keeps its id and everyone's opinions, its metadata
+     * switches to TMDB movie [tmdbId]. Returns the TMDB id it had. `conflict` reason `tmdb_taken`
+     * when another title already is that movie (merge them instead).
+     */
+    fun rematch(
+        titleId: Long,
+        tmdbId: Long,
+    ): Long {
+        val old =
+            store.tmdbOf(titleId)?.takeIf { it.first == TitleKind.MOVIE }?.second
+                ?: throw ApiException(ErrorCode.NOT_FOUND)
+        if (old == tmdbId) return old
+        requireFree(titleId, tmdbId)
+        requireTmdb()
+        val movie = tmdb.movie(tmdbId) ?: throw ApiException(ErrorCode.NOT_FOUND)
+        store.retarget(titleId, tmdbId)
+        val snapshot = TmdbMapper.movie(movie, today())
+        ensureGenres(snapshot.genres)
+        store.upsert(snapshot)
+        announce(setOf(titleId))
+        return old
+    }
+
+    private fun requireFree(
+        titleId: Long,
+        tmdbId: Long,
+    ) {
+        val other = store.find(TitleKind.MOVIE, tmdbId)
+        if (other != null && other != titleId) {
+            throw ApiException(ErrorCode.CONFLICT, "Title $other already is TMDB movie $tmdbId", reason = TMDB_TAKEN)
+        }
+    }
+
+    private fun requireTmdb() {
+        if (!enabled) throw ApiException(ErrorCode.SERVICE_UNAVAILABLE, "TMDB_API_KEY is not set", reason = TMDB_OFF)
+    }
+
     /** The old Lijstr Dutch title, used only when TMDB has no Dutch title. */
     fun fallbackDutchTitle(
         titleId: Long,
@@ -150,6 +207,9 @@ class CatalogSync(
     companion object {
         /** `reason` of the `service_unavailable` a new title gets without a TMDB key. */
         const val TMDB_OFF = "tmdb_off"
+
+        /** `reason` of the `conflict` a rematch gets when another title already is that TMDB movie. */
+        const val TMDB_TAKEN = "tmdb_taken"
         private val AMSTERDAM: ZoneId = ZoneId.of("Europe/Amsterdam")
         private const val MAX_CANDIDATES = 5
     }
