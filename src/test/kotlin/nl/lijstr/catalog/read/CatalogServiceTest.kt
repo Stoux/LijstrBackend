@@ -76,6 +76,7 @@ class CatalogServiceTest(
         assertEquals(TitleKind.MOVIE to 1995, film.kind to film.year)
         assertEquals(listOf(18), film.genres)
         assertEquals(listOf(639), film.providers)
+        assertTrue(film.backdrop!!.startsWith("/"))
         assertEquals("Mathieu Kassovitz", meta.people[film.people.first()])
         // Director plus top 8 cast; Kassovitz also acts, so he may count once.
         assertTrue(film.people.size in 8..9)

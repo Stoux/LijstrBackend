@@ -117,6 +117,30 @@ class ShowQueries(
         return ShowEpisodes(orderName(show.value1(), show.value2()), seasons, episodes)
     }
 
+    fun showsOf(episodeIds: Collection<Long>): Map<Long, Long> =
+        if (episodeIds.isEmpty()) {
+            emptyMap()
+        } else {
+            dsl
+                .select(EPISODE.ID, EPISODE.TITLE_ID)
+                .from(EPISODE)
+                .where(EPISODE.ID.`in`(episodeIds))
+                .fetchMap({ it.value1()!! }, { it.value2()!! })
+        }
+
+    fun seasonIds(titleIds: Collection<Long>): Map<Long, Map<Int, Long>> =
+        if (titleIds.isEmpty()) {
+            emptyMap()
+        } else {
+            dsl
+                .select(SEASON.TITLE_ID, SEASON.NUMBER, SEASON.ID)
+                .from(SEASON)
+                .where(SEASON.TITLE_ID.`in`(titleIds))
+                .fetch()
+                .groupBy({ it.value1()!! }, { it.value2()!!.toInt() to it.value3()!! })
+                .mapValues { it.value.toMap() }
+        }
+
     fun skeletons(titleIds: Collection<Long>): Map<Long, List<EpisodeSkeleton>> =
         effective(titleIds).groupBy({ it[EPISODE.TITLE_ID]!! }) { r ->
             val s = r[seasonNo]!!.toInt()

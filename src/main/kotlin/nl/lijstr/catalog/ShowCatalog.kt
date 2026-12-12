@@ -22,6 +22,15 @@ interface ShowCatalog {
     /** The light per-show episode list for snapshots, in effective order. Movies and unknown ids are left out. */
     fun episodeSkeletons(titleIds: Collection<Long>): Map<Long, List<EpisodeSkeleton>>
 
+    /** Episode id to its show's title id; unknown ids are left out. */
+    fun showsOf(episodeIds: Collection<Long>): Map<Long, Long>
+
+    /**
+     * Per show, stored season number to season id (season ratings and states hang on these; season
+     * n in a group order is the stored season numbered n). Movies and unknown ids are left out.
+     */
+    fun seasonIds(titleIds: Collection<Long>): Map<Long, Map<Int, Long>>
+
     /** Episodes of these shows airing in [from]..[to] (NL dates, inclusive), by air moment. */
     fun airing(
         from: LocalDate,

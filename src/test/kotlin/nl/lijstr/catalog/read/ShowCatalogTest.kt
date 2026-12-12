@@ -134,6 +134,12 @@ class ShowCatalogTest(
         val skeletons = showCatalog.episodeSkeletons(listOf(severance, haine)).getValue(severance)
         assertEquals(19, skeletons.size)
         assertTrue(skeletons.none { it.special })
+        assertEquals(mapOf(skeletons.first().id to severance), showCatalog.showsOf(listOf(skeletons.first().id, -1)))
+        val seasons = showCatalog.seasonIds(listOf(severance, haine, -1))
+        assertEquals(setOf(severance), seasons.keys)
+        assertTrue(seasons.getValue(severance).keys.containsAll(listOf(1, 2)))
+        assertEquals(emptyMap(), showCatalog.showsOf(emptyList()))
+        assertEquals(emptyMap(), showCatalog.seasonIds(emptyList()))
 
         val s2e1 =
             dsl
