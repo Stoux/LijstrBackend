@@ -102,6 +102,6 @@ class PasswordResetIntegrationTest : IntegrationTest() {
 
         client().post("/api/v1/auth/password-reset", mapOf("email" to user.email))
 
-        assertEquals("Set a new password", mail.to(user.email).last().subject)
+        assertEquals("Set a new password", mail.last(user.email).subject)
     }
 }
