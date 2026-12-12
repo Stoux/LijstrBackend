@@ -49,6 +49,7 @@ class EpisodeSyncJob(
                     .mapNotNull { it?.toInt() }
             sync.syncEpisodes(show.value1()!!, show.value2()!!.toLong(), numbers)
         }
+        sync.announce(shows.mapNotNull { it.value1() }.toSet())
         return mapOf("shows" to shows.size)
     }
 

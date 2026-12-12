@@ -94,6 +94,13 @@ class CatalogJobsTest(
         val summary = job.run()
         assertEquals(1, summary["changed"])
         assertEquals(2, summary["refreshed"])
+        assertEquals(
+            2,
+            events
+                .filterIsInstance<TitlesRefreshed>()
+                .single()
+                .titleIds.size,
+        )
 
         every { tmdb.enabled } returns false
         assertEquals("no TMDB key", job.run()["skipped"])
