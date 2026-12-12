@@ -1,0 +1,48 @@
+# Full stack to check the images run: `./gradlew bootJar && docker compose up --build`.
+# Needs a .env (see .env.example) with at least LIJSTR_DB_PASSWORD. The app ends up on http://127.0.0.1:8088.
+name: lijstr
+
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: lijstr_v3
+      POSTGRES_USER: ${LIJSTR_DB_USER:-lijstr}
+      POSTGRES_PASSWORD: ${LIJSTR_DB_PASSWORD:?set LIJSTR_DB_PASSWORD in .env}
+    volumes:
+      - db-data:/var/lib/postgresql
+    # Not published: DBngin already owns 5432 on the host.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d lijstr_v3"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build: .
+    environment:
+      LIJSTR_DB_URL: jdbc:postgresql://db:5432/lijstr_v3
+      LIJSTR_DB_USER: ${LIJSTR_DB_USER:-lijstr}
+      LIJSTR_DB_PASSWORD: ${LIJSTR_DB_PASSWORD:?set LIJSTR_DB_PASSWORD in .env}
+      LIJSTR_PUBLIC_URL: ${LIJSTR_PUBLIC_URL:-http://127.0.0.1:8088}
+      SENTRY_DSN: ${SENTRY_DSN:-}
+    depends_on:
+      db:
+        condition: service_healthy
+    # Healthcheck comes from the Dockerfile (Actuator on 8091, not published).
+
+  web:
+    build: ${LIJSTR_WEB_CONTEXT:-../lijstr-frontend}
+    ports:
+      - "8088:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO /dev/null http://127.0.0.1/ || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  db-data:
