@@ -80,7 +80,8 @@ abstract class JooqCodegenTask : DefaultTask() {
                         Database()
                             .withName("org.jooq.meta.postgres.PostgresDatabase")
                             .withInputSchema("public")
-                            .withExcludes("flyway_schema_history")
+                            // Spring Session owns its tables and talks to them itself.
+                            .withExcludes("flyway_schema_history|spring_session.*")
                             // Extension functions (citext, pg_trgm) would flood the generated code.
                             .withIncludeRoutines(false)
                             .withTableValuedFunctionsAsTables(false)
