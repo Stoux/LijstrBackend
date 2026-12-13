@@ -1,5 +1,6 @@
 package nl.lijstr.opinions.write
 
+import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.annotation.JsonValue
 import com.github.benmanes.caffeine.cache.Cache
 import com.github.benmanes.caffeine.cache.Caffeine
@@ -61,6 +62,9 @@ data class MyTitle(
     val a: Answer,
     val w: Boolean,
     val noScoreOk: Boolean,
+    /** While you have no score: an imported nudge ("In 2014: ++") and where the input starts. */
+    @get:JsonInclude(JsonInclude.Include.NON_NULL)
+    val hint: ScoreHint? = null,
     val rating: MyRating?,
     val earlier: List<RatingVersion>,
     val watches: List<WatchView>,
@@ -104,6 +108,7 @@ class MyTitles(
     private val store: OpinionStore,
     private val watches: Watches,
     private val users: UserDirectory,
+    private val hints: ScoreHints,
     private val transactions: TransactionTemplate,
     private val events: ApplicationEventPublisher,
     private val clock: Clock,
@@ -131,6 +136,7 @@ class MyTitles(
             a = Answer.of(state?.answer),
             w = state?.wantToSee ?: false,
             noScoreOk = state?.noScoreOk ?: false,
+            hint = if (latest?.score == null) hints.of(userId, listOf(titleId))[titleId] else null,
             rating =
                 latest?.let {
                     MyRating(it.id, it.score?.toDouble(), it.review, it.reviewSpoiler, it.visibility, it.createdAt)

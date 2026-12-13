@@ -1,5 +1,6 @@
 package nl.lijstr.opinions.list
 
+import com.fasterxml.jackson.annotation.JsonInclude
 import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.Parameter
 import io.swagger.v3.oas.annotations.tags.Tag
@@ -19,6 +20,8 @@ import nl.lijstr.opinions.calculation.Filled
 import nl.lijstr.opinions.calculation.OpenTitle
 import nl.lijstr.opinions.langFor
 import nl.lijstr.opinions.requireTitle
+import nl.lijstr.opinions.write.ScoreHint
+import nl.lijstr.opinions.write.ScoreHints
 import nl.lijstr.platform.error.ApiException
 import nl.lijstr.platform.error.ErrorCode
 import org.springframework.http.CacheControl
@@ -38,6 +41,9 @@ data class OpenEntry(
     val seenBy: Int,
     val groupAvg: Double?,
     val suggestedBy: Long? = null,
+    /** Nog een cijfer: an imported nudge ("In 2014: ++") and where the score input starts. */
+    @get:JsonInclude(JsonInclude.Include.NON_NULL)
+    val hint: ScoreHint? = null,
 )
 
 data class OutstandingView(
@@ -70,6 +76,7 @@ class FilmListController(
     private val pins: ReviewerPins,
     private val coMembers: UserGroupsLookup,
     private val catalog: Catalog,
+    private val hints: ScoreHints,
 ) {
     @GetMapping("/groups/{slug}/films")
     @Operation(
@@ -124,10 +131,11 @@ class FilmListController(
         val (buckets, suggested) = films.outstanding(group(viewer, slug), viewer)
 
         fun List<OpenTitle>.entries() = map { OpenEntry(it.titleId, it.seenBy, it.groupAverage, suggested[it.titleId]) }
+        val hinted = hints.of(viewer, buckets.noScore.map { it.titleId })
         return OutstandingView(
             buckets.todo.entries(),
             buckets.forYou.entries(),
-            buckets.noScore.entries(),
+            buckets.noScore.entries().map { it.copy(hint = hinted[it.id]) },
             buckets.notSeen.entries(),
         )
     }
