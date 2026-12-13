@@ -11,7 +11,7 @@ class ContentVisibilityIntegrationTest : IntegrationTest() {
         val admin = loggedIn(adminUser)
         val kim = fixtures.user()
         val bo = fixtures.user()
-        fixtures.group(members = arrayOf(adminUser, kim, bo))
+        val (_, slug) = fixtures.group(members = arrayOf(adminUser, kim, bo))
         val film = fixtures.movie("Zichtfilm")
         val api = loggedIn(kim)
         api.post("/api/v1/titles/$film/log", mapOf("mode" to "new", "rating" to mapOf("s" to 6.0, "review" to "Eerst")))
@@ -34,6 +34,13 @@ class ContentVisibilityIntegrationTest : IntegrationTest() {
             db.fetch("select visibility from rating where user_id = ${kim.id} and title_id = $film").map { it[0] },
         )
         assertEquals("members", db.fetchValue("select visibility from comment where id = $commentId"))
+        val kimOnPage =
+            admin
+                .get("/api/v1/titles/$film?group=$slug")
+                .body["people"]
+                .values()
+                .first { it["user"]["id"].asLong() == kim.id }
+        assertEquals("members", kimOnPage["visibility"].asString())
         val audited =
             admin
                 .get("/api/v1/admin/audit")

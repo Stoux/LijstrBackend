@@ -67,6 +67,8 @@ data class PersonOpinion(
     val editedAt: OffsetDateTime?,
     val reactions: List<Reaction>,
     val earlier: List<RatingVersion>,
+    /** public or members, of the current version; for the author's and admins' switch. */
+    val visibility: String? = null,
 )
 
 @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -194,6 +196,7 @@ class TitleDetails(
                     editedAt = latest?.editedAt,
                     reactions = latest?.let { reactions[it.id] }.orEmpty(),
                     earlier = versions.filter { !it.latest }.map { it.version(readable(it.visibility)) },
+                    visibility = latest?.visibility,
                 )
             }.sortedWith(ORDER)
     }
