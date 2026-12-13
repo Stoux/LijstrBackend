@@ -8,16 +8,11 @@ import jakarta.validation.Valid
 import jakarta.validation.constraints.Pattern
 import jakarta.validation.constraints.Positive
 import nl.lijstr.catalog.Catalog
-import nl.lijstr.catalog.Shelf
 import nl.lijstr.catalog.TitleKind
-import nl.lijstr.groups.GroupLists
 import nl.lijstr.identity.CurrentUsers
 import nl.lijstr.identity.UserDirectory
-import nl.lijstr.identity.UserGroupsLookup
 import nl.lijstr.opinions.langFor
-import nl.lijstr.opinions.list.GroupOpinionReads
 import nl.lijstr.opinions.list.Op
-import nl.lijstr.opinions.taste.Taste
 import nl.lijstr.platform.error.ApiException
 import nl.lijstr.platform.error.ErrorCode
 import org.springframework.web.bind.annotation.GetMapping
@@ -67,6 +62,8 @@ data class PersonPage(
     val profile: String?,
     val bio: String?,
     val credits: List<PersonCreditHit>,
+    /** Our person id (cast links on title pages use it); absent for someone only TMDB knows. */
+    val personId: Long? = null,
 )
 
 data class EnsureRequest(
@@ -85,10 +82,7 @@ class SearchController(
     private val catalog: Catalog,
     private val currentUsers: CurrentUsers,
     private val users: UserDirectory,
-    private val groups: UserGroupsLookup,
-    private val groupLists: GroupLists,
-    private val opinions: GroupOpinionReads,
-    private val taste: Taste,
+    private val marks: HitMarks,
 ) {
     @GetMapping("/search")
     @Operation(operationId = "search", summary = "Our catalog first (typo tolerant), then TMDB for what we don't have")
@@ -127,25 +121,6 @@ class SearchController(
         return Ensured(catalog.ensureTitle(kindOf(body.kind), body.tmdbId))
     }
 
-    @GetMapping("/discover/films")
-    @Operation(
-        operationId = "discoverFilms",
-        summary = "An Ontdek shelf (TMDB, NL), with Verwacht where we have the title",
-    )
-    fun discover(
-        @RequestParam(defaultValue = "trending") shelf: String,
-    ): List<TitleHit> {
-        val viewer = currentUsers.require().id
-        val which =
-            Shelf.entries.firstOrNull { it.name.equals(shelf, ignoreCase = true) }
-                ?: throw ApiException(ErrorCode.BAD_REQUEST, "Unknown shelf", "bad_shelf")
-        val cards = catalog.shelf(which, TitleKind.MOVIE, users.langFor(viewer))
-        return mark(
-            viewer,
-            cards.map { TitleHit(it.id, it.tmdbId, it.kind.db, it.title, it.subtitle, it.year, it.poster) },
-        )
-    }
-
     @GetMapping("/people/{tmdbId}")
     @Operation(
         operationId = "getPerson",
@@ -168,25 +143,14 @@ class SearchController(
             person.credits.zip(
                 hits,
             ) { credit, hit -> PersonCreditHit(hit, credit.role, credit.character, credit.job) }
-        return PersonPage(person.tmdbId, person.name, person.profile, person.bio, credits)
+        return PersonPage(person.tmdbId, person.name, person.profile, person.bio, credits, person.personId)
     }
 
-    /** Adds your groups' lists, your answer and (when asked) Verwacht to hits we have in the catalog. */
     private fun mark(
         viewer: Long,
         hits: List<TitleHit>,
         withExpected: Boolean = true,
-    ): List<TitleHit> {
-        val ids = hits.mapNotNull { it.id }
-        if (ids.isEmpty()) return hits
-        val listed = groupLists.listing(ids, groups.groupsOf(viewer).map { it.id })
-        val mine = opinions.read(ids, listOf(viewer), membersOnly = true).ops
-        val expected = if (withExpected) taste.expected(viewer, ids) else emptyMap()
-        return hits.map { hit ->
-            val id = hit.id ?: return@map hit
-            hit.copy(onGroupLists = listed[id].orEmpty(), mine = mine[id]?.firstOrNull(), expected = expected[id])
-        }
-    }
+    ) = marks.mark(viewer, hits, withExpected)
 
     private fun kindOf(kind: String): TitleKind =
         TitleKind.entries.firstOrNull { it.db == kind }

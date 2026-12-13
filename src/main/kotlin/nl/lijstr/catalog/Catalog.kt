@@ -222,6 +222,8 @@ data class PersonCredits(
     val bio: String?,
     /** Newest first. */
     val credits: List<PersonCredit>,
+    /** Our id when they're in a stored cast or crew; null for someone only TMDB knows. */
+    val personId: Long? = null,
 )
 
 data class PersonCredit(

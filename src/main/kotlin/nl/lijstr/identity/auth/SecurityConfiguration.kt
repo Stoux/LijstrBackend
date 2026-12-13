@@ -187,6 +187,7 @@ class SecurityConfiguration {
             listOf(
                 HttpMethod.GET to "/api/v1/ping",
                 HttpMethod.GET to "/api/v1/openapi.json",
+                HttpMethod.GET to "/api/v1/quotes/today",
                 HttpMethod.POST to "/api/v1/auth/login",
                 HttpMethod.POST to "/api/v1/auth/logout",
                 HttpMethod.POST to "/api/v1/auth/password-reset",
@@ -205,6 +206,7 @@ class SecurityConfiguration {
                 HttpMethod.GET to "/api/v1/titles/{id}/timeline",
                 HttpMethod.GET to "/api/v1/titles/{id}/comments",
                 HttpMethod.GET to "/api/v1/users/{username}/films",
+                HttpMethod.GET to "/api/v1/users/{username}/favourites",
                 HttpMethod.GET to "/api/v1/users/{username}/shows",
                 HttpMethod.GET to "/api/v1/groups/{slug}/shows",
                 HttpMethod.GET to "/api/v1/shows/{id}",

@@ -10,6 +10,7 @@ import nl.lijstr.catalog.TmdbCard
 import nl.lijstr.catalog.external.tmdb.TmdbClient
 import nl.lijstr.catalog.external.tmdb.TmdbListItem
 import nl.lijstr.catalog.sync.TmdbMapper
+import nl.lijstr.platform.jooq.Tables.PERSON
 import nl.lijstr.platform.jooq.Tables.TITLE
 import nl.lijstr.platform.jooq.Tables.TITLE_MERGE
 import nl.lijstr.platform.jooq.Tables.TITLE_TEXT
@@ -101,6 +102,13 @@ class Discovery(
             person.combinedCredits.cast.map { it to "cast" } + person.combinedCredits.crew.map { it to "crew" }
         val known = known(credits.mapNotNull { (item, _) -> kindOf(item.mediaType)?.let { it to item.id } })
         return PersonCredits(
+            personId =
+                dsl
+                    .select(
+                        PERSON.ID,
+                    ).from(PERSON)
+                    .where(PERSON.TMDB_ID.eq(person.id.toInt()))
+                    .fetchOne(PERSON.ID),
             tmdbId = person.id,
             name = person.name,
             profile = person.profilePath,

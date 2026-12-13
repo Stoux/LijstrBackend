@@ -7,6 +7,9 @@ import jakarta.validation.Valid
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Size
 import nl.lijstr.identity.CurrentUsers
+import nl.lijstr.identity.UserDirectory
+import nl.lijstr.platform.error.ApiException
+import nl.lijstr.platform.error.ErrorCode
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
@@ -53,10 +56,24 @@ private const val ORDER_MAX = 5_000
 class ListController(
     private val lists: Lists,
     private val currentUsers: CurrentUsers,
+    private val users: UserDirectory,
 ) {
     @GetMapping("/lists")
     @Operation(operationId = "getLists", summary = "Your lists and your groups' lists")
     fun overview(): ListOverview = lists.overview(currentUsers.require().id)
+
+    @GetMapping("/users/{username}/lists")
+    @Operation(
+        operationId = "getUserLists",
+        summary = "Someone's own lists for their profile; empty unless you share a group (logged in only)",
+    )
+    fun ofUser(
+        @PathVariable username: String,
+    ): List<ListSummary> {
+        val viewer = currentUsers.require().id
+        val owner = users.idOf(username) ?: throw ApiException(ErrorCode.NOT_FOUND)
+        return lists.ofUser(viewer, owner)
+    }
 
     @GetMapping("/lists/{id}")
     @Operation(operationId = "getList")

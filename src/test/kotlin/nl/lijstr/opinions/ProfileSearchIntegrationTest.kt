@@ -1,5 +1,6 @@
 package nl.lijstr.opinions
 
+import nl.lijstr.support.Fixtures
 import nl.lijstr.support.IntegrationTest
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
@@ -89,6 +90,30 @@ class ProfileSearchIntegrationTest : IntegrationTest() {
     }
 
     @Test
+    fun `verwacht voor jou is the group's films you haven't seen, best first`() {
+        val me = fixtures.user()
+        val kim = fixtures.user()
+        val (groupId, _) = fixtures.group(members = arrayOf(me, kim))
+        val seen = fixtures.movie("Al gezien", 2020, 7.0, null, groupId)
+        val good = fixtures.movie("Goed", 2020, 8.0, null, groupId)
+        val meh = fixtures.movie("Matig", 2020, 5.0, null, groupId)
+        listOf(me to seen, kim to seen).forEach { (user, film) -> score(user, film, 7.0) }
+        score(kim, good, 9.0)
+        score(kim, meh, 4.0)
+
+        val shelf =
+            loggedIn(me)
+                .get("/api/v1/discover/films?shelf=expected")
+                .body
+                .values()
+                .map { it["id"].asLong() }
+        val shows = loggedIn(me).get("/api/v1/discover/shows?shelf=expected")
+
+        assertEquals(listOf(good, meh), shelf)
+        assertEquals(0, shows.body.size())
+    }
+
+    @Test
     fun `without a TMDB key the TMDB parts come back empty, search keeps working`() {
         val api = loggedIn(fixtures.user())
         fixtures.movie("Plorkvanger")
@@ -121,5 +146,13 @@ class ProfileSearchIntegrationTest : IntegrationTest() {
         assertEquals(slug, dashboard.body[0]["group"]["slug"].asString())
         assertEquals(1, dashboard.body[0]["open"]["todo"].asInt())
         assertEquals(0, dashboard.body[0]["filled"]["pct"].asInt())
+    }
+
+    private fun score(
+        user: Fixtures.User,
+        film: Long,
+        s: Double,
+    ) {
+        loggedIn(user).post("/api/v1/titles/$film/log", mapOf("mode" to "new", "rating" to mapOf("s" to s)))
     }
 }

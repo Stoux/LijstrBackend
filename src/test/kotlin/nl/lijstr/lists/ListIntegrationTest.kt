@@ -112,5 +112,22 @@ class ListIntegrationTest : IntegrationTest() {
 
         assertEquals(listOf(own), lists.map { it["id"].asLong() })
         assertTrue(lists[0]["onList"].asBoolean())
+        assertEquals("show", api.get("/api/v1/lists/$own").body["items"][0]["kind"].asString())
+    }
+
+    @Test
+    fun `a profile shows someone's own lists to people who share a group with them`() {
+        val me = fixtures.user()
+        val kim = fixtures.user()
+        val stranger = fixtures.user()
+        fixtures.group(members = arrayOf(me, kim))
+        val own = loggedIn(kim).post("/api/v1/lists", mapOf("name" to "Kims lijst")).body["list"]["id"].asLong()
+
+        val seen = loggedIn(me).get("/api/v1/users/${kim.username}/lists").body
+        val unseen = loggedIn(stranger).get("/api/v1/users/${kim.username}/lists").body
+
+        assertEquals(listOf(own), seen.values().map { it["id"].asLong() })
+        assertEquals(0, unseen.size())
+        assertEquals(401, client().get("/api/v1/users/${kim.username}/lists").status)
     }
 }
