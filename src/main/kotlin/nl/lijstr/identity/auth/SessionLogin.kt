@@ -47,7 +47,10 @@ class SessionLogin(
 
     /** Notes that the user just proved who they are (password or passkey), for re-auth checks. */
     fun markAuthenticated(request: HttpServletRequest) {
-        request.getSession(true).setAttribute(AUTHENTICATED_AT_ATTRIBUTE, clock.millis())
+        val session = request.getSession(true)
+        session.setAttribute(AUTHENTICATED_AT_ATTRIBUTE, clock.millis())
+        // For the sessions list in Settings: which browser this is.
+        request.getHeader("User-Agent")?.take(DEVICE_MAX)?.let { session.setAttribute(DEVICE_ATTRIBUTE, it) }
     }
 
     /** Whether this session logged in within [FRESH_LOGIN]; a remembered session from last month isn't. */
@@ -99,6 +102,8 @@ class SessionLogin(
         val REMEMBER_ME: Duration = Duration.ofDays(90)
         val FRESH_LOGIN: Duration = Duration.ofMinutes(10)
         const val AUTHENTICATED_AT_ATTRIBUTE = "nl.lijstr.identity.AUTHENTICATED_AT"
+        const val DEVICE_ATTRIBUTE = "nl.lijstr.identity.DEVICE"
+        private const val DEVICE_MAX = 300
 
         /** Read by the session cookie serializer to make the cookie persistent. */
         const val REMEMBER_ME_ATTRIBUTE = "nl.lijstr.identity.REMEMBER_ME"

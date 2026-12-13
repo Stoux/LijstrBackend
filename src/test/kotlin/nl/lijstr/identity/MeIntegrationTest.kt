@@ -8,6 +8,45 @@ import kotlin.test.assertTrue
 
 class MeIntegrationTest : IntegrationTest() {
     @Test
+    fun `initials and avatar colour are yours to set and to reset`() {
+        val api = loggedIn(fixtures.user())
+
+        val set = api.patch("/api/v1/me", mapOf("initials" to "wj", "color" to "#AABBCC"))
+        val bad = api.patch("/api/v1/me", mapOf("color" to "rood"))
+        val reset = api.patch("/api/v1/me", mapOf("initials" to "", "color" to ""))
+
+        assertEquals("WJ", set.body["initials"].asString())
+        assertEquals("#aabbcc", set.body["color"].asString())
+        assertEquals("validation_failed", bad.errorCode())
+        assertTrue(reset.body["color"].isNull)
+        assertTrue(reset.body["initials"].asString() != "WJ")
+    }
+
+    @Test
+    fun `your sessions are listed and one can be logged out from another`() {
+        val user = fixtures.user()
+        val here = loggedIn(user)
+        val there = loggedIn(user)
+
+        val list =
+            here
+                .get("/api/v1/me/sessions")
+                .body
+                .values()
+                .toList()
+        val other = list.first { !it["current"].asBoolean() }["id"].asString()
+        val ended = here.delete("/api/v1/me/sessions/$other")
+
+        assertEquals(2, list.size)
+        assertTrue(list[0]["current"].asBoolean())
+        assertTrue(list.none { it["id"].asString().length > 16 })
+        assertEquals(204, ended.status)
+        assertEquals(401, there.get("/api/v1/me").status)
+        assertEquals(200, here.get("/api/v1/me").status)
+        assertEquals(404, here.delete("/api/v1/me/sessions/$other").status)
+    }
+
+    @Test
     fun `welkom shows once for new and existing accounts, until it's done`() {
         val admin = loggedIn(fixtures.admin())
         val existing = loggedIn(fixtures.user())
