@@ -2,6 +2,7 @@ package nl.lijstr.platform.web
 
 import com.github.benmanes.caffeine.cache.Ticker
 import org.junit.jupiter.api.Test
+import org.springframework.web.context.request.RequestContextHolder
 import java.time.Duration
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.test.assertEquals
@@ -23,6 +24,8 @@ class RateLimitTest {
 
     @Test
     fun `outside a request the ip is unknown`() {
+        // Spring's test listener can leave a mock request on this thread.
+        RequestContextHolder.resetRequestAttributes()
         assertEquals("unknown", ClientIp.current())
     }
 }
