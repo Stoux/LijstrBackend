@@ -69,13 +69,14 @@ trigger a second prompt (the backend sends no `WWW-Authenticate`). Remove the fi
 | `PROXY_NETWORK` | the proxy's network (default `nginx-proxy`) |
 | `LIJSTR_BACKEND_TAG`, `LIJSTR_WEB_TAG` | written by `remote-deploy.sh`; `v3` to start |
 | `LIJSTR_DB_USER`, `LIJSTR_DB_PASSWORD` | new values, `openssl rand -hex 24` |
-| `LIJSTR_APP_KEY` | `openssl rand -base64 48`. Encrypts media server keys and signs links: **never change it after launch** |
+| `LIJSTR_APP_KEY` | **Required** (compose refuses to start without it). `openssl rand -base64 48`. Encrypts media server keys and signs movie night guest tokens; unset, media server keys can't be stored and guest tokens die with every restart. **Never change it after launch** |
 | `TMDB_API_KEY` | the **rotated** TMDB key (cutover step 4) |
 | `MDBLIST_API_KEY` | optional, off when empty |
 | `POSTMARK_TOKEN`, `LIJSTR_MAIL_FROM` | Postmark server token; `Lijstr <noreply@lijstr.nl>` |
 | `SENTRY_DSN` | backend project DSN; release = the image tag |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | web push keys (`npx web-push generate-vapid-keys`); keep them stable, subscriptions depend on them |
 | `LIJSTR_JOBS_ENABLED` | `true` (nightly catalog jobs) |
+| `LIJSTR_ALLOW_PRIVATE_HOSTS` | `false` on the VPS. Media server URLs must then resolve to public addresses only (no loopback, private, link-local, CGNAT/Tailscale, multicast), checked before every call, and redirects aren't followed. Set `true` only for a Lijstr on the same home network as its Jellyfin/Plex: that also lets an owner point a connection at anything on that network |
 | `LIJSTR_JAVA_OPTIONS` | extra JVM flags, normally empty |
 
 ## 3. GitHub: deploys from CI
@@ -98,6 +99,10 @@ deployment branches `v3`, and these environment secrets:
 | `DEPLOY_KNOWN_HOSTS` | `ssh-keyscan -t ed25519 <vps>` output (pins the host key) |
 
 The frontend repo also keeps its repo secret `LIJSTR_SENTRY_DSN_WEB` (baked into the image).
+
+The deploy job is skipped until the **repo variable** `DEPLOY_ENABLED` is `true` (Settings →
+Secrets and variables → Actions → Variables), in both repos. Set it once the VPS, the
+environment and its secrets exist; until then CI only builds and pushes images.
 
 ## 4. Rolling back
 
