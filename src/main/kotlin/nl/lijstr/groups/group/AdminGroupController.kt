@@ -10,6 +10,8 @@ import jakarta.validation.constraints.Size
 import nl.lijstr.identity.CurrentUsers
 import nl.lijstr.identity.Permission
 import nl.lijstr.identity.UserDirectory
+import nl.lijstr.platform.audit.AuditLog
+import nl.lijstr.platform.audit.AuditTarget
 import nl.lijstr.platform.error.ApiException
 import nl.lijstr.platform.error.ErrorCode
 import org.springframework.http.HttpStatus
@@ -50,6 +52,7 @@ class AdminGroupController(
     private val groups: GroupRepository,
     private val users: UserDirectory,
     private val views: GroupViews,
+    private val audit: AuditLog,
 ) {
     @GetMapping("/admin/groups")
     @Operation(operationId = "adminListGroups")
@@ -65,12 +68,13 @@ class AdminGroupController(
     fun create(
         @Valid @RequestBody body: CreateGroupRequest,
     ): Group {
-        currentUsers.requirePermission(Permission.ADMIN)
+        val admin = currentUsers.requirePermission(Permission.ADMIN)
         if (groups.slugTaken(body.slug)) throw slugTaken()
         val id =
             groups.insert(
                 GroupChanges(body.name.trim(), body.slug, body.public, body.moviesEnabled, body.showsEnabled),
             )
+        audit.record(admin.id, "group.create", AuditTarget("group", id), after = groups.findById(id)?.let(::settings))
         return view(id)
     }
 
@@ -81,13 +85,17 @@ class AdminGroupController(
         @PathVariable id: Long,
         @Valid @RequestBody body: UpdateGroupRequest,
     ): Group {
-        currentUsers.requirePermission(Permission.ADMIN)
-        groups.findById(id) ?: throw ApiException(ErrorCode.NOT_FOUND)
+        val admin = currentUsers.requirePermission(Permission.ADMIN)
+        val before = groups.findById(id) ?: throw ApiException(ErrorCode.NOT_FOUND)
         if (body.slug != null && groups.slugTaken(body.slug, exceptId = id)) throw slugTaken()
         groups.update(
             id,
             GroupChanges(body.name?.trim(), body.slug, body.public, body.moviesEnabled, body.showsEnabled),
         )
+        val after = groups.findById(id)
+        if (after != null && after != before) {
+            audit.record(admin.id, "group.settings", AuditTarget("group", id), settings(before), settings(after))
+        }
         return view(id)
     }
 
@@ -97,10 +105,13 @@ class AdminGroupController(
         @PathVariable id: Long,
         @PathVariable userId: Long,
     ): Group {
-        currentUsers.requirePermission(Permission.ADMIN)
+        val admin = currentUsers.requirePermission(Permission.ADMIN)
         groups.findById(id) ?: throw ApiException(ErrorCode.NOT_FOUND)
         if (!users.exists(userId)) throw ApiException(ErrorCode.NOT_FOUND)
-        groups.addMember(id, userId)
+        if (!groups.isMember(id, userId)) {
+            groups.addMember(id, userId)
+            audit.record(admin.id, "group.member.add", AuditTarget("group", id), after = mapOf("userId" to userId))
+        }
         return view(id)
     }
 
@@ -110,11 +121,23 @@ class AdminGroupController(
         @PathVariable id: Long,
         @PathVariable userId: Long,
     ): Group {
-        currentUsers.requirePermission(Permission.ADMIN)
+        val admin = currentUsers.requirePermission(Permission.ADMIN)
         groups.findById(id) ?: throw ApiException(ErrorCode.NOT_FOUND)
-        groups.removeMember(id, userId)
+        if (groups.isMember(id, userId)) {
+            groups.removeMember(id, userId)
+            audit.record(admin.id, "group.member.remove", AuditTarget("group", id), before = mapOf("userId" to userId))
+        }
         return view(id)
     }
+
+    private fun settings(group: GroupRow): Map<String, Any?> =
+        mapOf(
+            "name" to group.name,
+            "slug" to group.slug,
+            "public" to group.public,
+            "moviesEnabled" to group.moviesEnabled,
+            "showsEnabled" to group.showsEnabled,
+        )
 
     private fun view(id: Long) = views.view(groups.findById(id) ?: throw ApiException(ErrorCode.NOT_FOUND))
 

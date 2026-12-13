@@ -160,8 +160,8 @@ class AdminInviteController(
     fun revoke(
         @PathVariable id: Long,
     ): Invite {
-        currentUsers.requirePermission(Permission.ADMIN)
-        return view(invites.revoke(id))
+        val admin = currentUsers.requirePermission(Permission.ADMIN)
+        return view(invites.revoke(id, admin.id))
     }
 
     @PostMapping("/admin/invites/{id}/resend")

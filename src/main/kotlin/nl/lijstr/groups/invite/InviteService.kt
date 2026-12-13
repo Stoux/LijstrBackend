@@ -9,6 +9,8 @@ import nl.lijstr.identity.GroupRef
 import nl.lijstr.identity.Me
 import nl.lijstr.identity.UserDirectory
 import nl.lijstr.platform.LijstrProperties
+import nl.lijstr.platform.audit.AuditLog
+import nl.lijstr.platform.audit.AuditTarget
 import nl.lijstr.platform.error.ApiException
 import nl.lijstr.platform.error.ErrorCode
 import nl.lijstr.platform.security.Tokens
@@ -40,6 +42,7 @@ class InviteService(
     private val mails: InviteMails,
     private val properties: LijstrProperties,
     private val transactions: TransactionTemplate,
+    private val audit: AuditLog,
     private val clock: Clock,
 ) {
     fun create(
@@ -62,13 +65,24 @@ class InviteService(
             )
         val invite = invites.findById(id)!!
         invite.email?.let { send(invite) }
+        // No address in the log: the invite id leads to it for whoever needs it.
+        audit.record(
+            createdBy,
+            "invite.create",
+            AuditTarget("invite", id),
+            after = mapOf("groupId" to groupId, "byMail" to (email != null), "forExistingUser" to forExistingUser),
+        )
         return invite
     }
 
-    fun revoke(id: Long): InviteRow {
+    fun revoke(
+        id: Long,
+        adminId: Long,
+    ): InviteRow {
         val invite = invites.findById(id) ?: throw ApiException(ErrorCode.NOT_FOUND)
         if (invite.usedAt != null) throw ApiException(ErrorCode.BAD_REQUEST, "Invite already used", "used")
         invites.revoke(id, now())
+        audit.record(adminId, "invite.revoke", AuditTarget("invite", id))
         return invites.findById(id)!!
     }
 

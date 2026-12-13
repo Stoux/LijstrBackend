@@ -19,6 +19,8 @@ import nl.lijstr.identity.UserGroupsLookup
 import nl.lijstr.identity.account.UserAccount
 import nl.lijstr.identity.account.UserRepository
 import nl.lijstr.identity.auth.SessionLogin
+import nl.lijstr.platform.audit.AuditLog
+import nl.lijstr.platform.audit.AuditTarget
 import nl.lijstr.platform.error.ApiException
 import nl.lijstr.platform.error.ErrorCode
 import org.springframework.http.HttpStatus
@@ -75,6 +77,7 @@ class AdminUserController(
     private val accounts: Accounts,
     private val groups: UserGroupsLookup,
     private val sessionLogin: SessionLogin,
+    private val audit: AuditLog,
     private val clock: Clock,
 ) {
     @GetMapping("/admin/users")
@@ -118,17 +121,33 @@ class AdminUserController(
         if (id == admin.id && (body.deactivated == true || body.permissions?.contains(Permission.ADMIN) == false)) {
             throw ApiException(ErrorCode.BAD_REQUEST, "You can't lock yourself out", "self")
         }
-        body.permissions?.let { users.replacePermissions(id, it.toSet(), admin.id) }
+        body.permissions?.toSet()?.let { after ->
+            val before = users.permissionsOf(id)
+            users.replacePermissions(id, after, admin.id)
+            if (before != after) {
+                audit.record(
+                    admin.id,
+                    UserAudit.PERMISSIONS,
+                    target(id),
+                    UserAudit.perms(before),
+                    UserAudit.perms(after),
+                )
+            }
+        }
         when (body.deactivated) {
             true -> {
                 if (user.active) {
                     users.setDeactivated(id, OffsetDateTime.now(clock))
                     sessionLogin.endAllSessions(user.username)
+                    audit.record(admin.id, UserAudit.DEACTIVATE, target(id))
                 }
             }
 
             false -> {
-                users.setDeactivated(id, null)
+                if (!user.active) {
+                    users.setDeactivated(id, null)
+                    audit.record(admin.id, UserAudit.REACTIVATE, target(id))
+                }
             }
 
             null -> {}
@@ -136,6 +155,8 @@ class AdminUserController(
         currentUsers.forget()
         return get(id)
     }
+
+    private fun target(id: Long) = AuditTarget("user", id)
 
     private fun get(id: Long): AdminUser {
         val user = users.findById(id) ?: throw ApiException(ErrorCode.NOT_FOUND)

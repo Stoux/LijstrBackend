@@ -15,6 +15,8 @@ import nl.lijstr.opinions.OpinionChanged
 import nl.lijstr.opinions.calculation.Reaction
 import nl.lijstr.opinions.requireTitle
 import nl.lijstr.opinions.series.ShowCatalogReads
+import nl.lijstr.platform.audit.AuditLog
+import nl.lijstr.platform.audit.AuditTarget
 import nl.lijstr.platform.error.ApiException
 import nl.lijstr.platform.error.ErrorCode
 import nl.lijstr.platform.jooq.Tables.COMMENT
@@ -85,6 +87,7 @@ class Comments(
     private val users: UserDirectory,
     private val coMembers: UserGroupsLookup,
     private val feedback: Feedback,
+    private val audit: AuditLog,
     private val events: ApplicationEventPublisher,
     private val clock: Clock,
 ) {
@@ -128,9 +131,16 @@ class Comments(
     ) {
         val record =
             db.selectFrom(COMMENT).where(COMMENT.ID.eq(id)).fetchOne() ?: throw ApiException(ErrorCode.NOT_FOUND)
+        if ((record.hiddenAt != null) == hidden) return
         record.hiddenAt = if (hidden) OffsetDateTime.now(clock) else null
         record.hiddenBy = if (hidden) adminId else null
         record.store()
+        audit.record(
+            adminId,
+            if (hidden) "comment.hide" else "comment.unhide",
+            AuditTarget("comment", id),
+            after = mapOf("titleId" to record.titleId, "authorId" to record.authorId),
+        )
         events.publishEvent(OpinionChanged(record.authorId, record.titleId))
     }
 
