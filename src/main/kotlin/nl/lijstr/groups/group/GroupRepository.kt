@@ -5,6 +5,8 @@ import nl.lijstr.identity.GroupRef
 import nl.lijstr.platform.cache.ContentVersions
 import nl.lijstr.platform.db.eqCitext
 import nl.lijstr.platform.jooq.Tables.GROUP_MEMBER
+import nl.lijstr.platform.jooq.Tables.GROUP_TITLE
+import nl.lijstr.platform.jooq.Tables.INVITE
 import nl.lijstr.platform.jooq.Tables.USER_GROUP
 import nl.lijstr.platform.jooq.tables.records.UserGroupRecord
 import org.jooq.DSLContext
@@ -121,6 +123,17 @@ class GroupRepository(
                 .execute() > 0
         versions.bump(listOf(groupId))
         if (joined) events.publishEvent(MemberJoined(groupId, userId))
+    }
+
+    /** Members or titles on the list: what keeps a group from being deleted. */
+    fun inUse(groupId: Long): Boolean =
+        db.fetchExists(GROUP_MEMBER, GROUP_MEMBER.GROUP_ID.eq(groupId)) ||
+            db.fetchExists(GROUP_TITLE, GROUP_TITLE.GROUP_ID.eq(groupId))
+
+    /** The group and its invite links; anything else still pointing at it makes this fail. */
+    fun delete(groupId: Long) {
+        db.deleteFrom(INVITE).where(INVITE.GROUP_ID.eq(groupId)).execute()
+        db.deleteFrom(USER_GROUP).where(USER_GROUP.ID.eq(groupId)).execute()
     }
 
     fun removeMember(

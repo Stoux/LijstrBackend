@@ -8,6 +8,7 @@ import nl.lijstr.catalog.Lang
 import nl.lijstr.groups.permission.ViewedGroup
 import nl.lijstr.groups.permission.VisibilityService
 import nl.lijstr.identity.CurrentUsers
+import nl.lijstr.identity.ReviewerPins
 import nl.lijstr.identity.UserDirectory
 import nl.lijstr.identity.UserGroupsLookup
 import nl.lijstr.identity.UserRef
@@ -61,10 +62,10 @@ class Feed(
         viewer: Long,
         groups: List<ViewedGroup>,
         types: List<String>?,
-        before: Cursor?,
+        window: FeedWindow,
         limit: Int,
     ): FeedPage {
-        val visible = rows.read(viewer, groups, FeedRows.kinds(types), before to null, limit, lang(viewer))
+        val visible = rows.read(viewer, groups, FeedRows.kinds(types), window, limit, lang(viewer))
         return FeedPage(items.of(viewer, visible), visible.last?.toString())
     }
 
@@ -73,7 +74,15 @@ class Feed(
         groups: List<ViewedGroup>,
     ): FeedSummary {
         val since = OffsetDateTime.now(clock).minus(WEEK)
-        val visible = rows.read(viewer, groups, FeedRows.kinds(null), null to since, SUMMARY_MAX, lang(viewer))
+        val visible =
+            rows.read(
+                viewer,
+                groups,
+                FeedRows.kinds(null),
+                FeedWindow(since = since),
+                SUMMARY_MAX,
+                lang(viewer),
+            )
         val week = visible.rows
         val counts = week.groupingBy { FeedRows.typeOf(it.kind) ?: it.kind }.eachCount()
         val refs = users.refs(week.map { it.actorId }.toSet()).associateBy { it.id }
@@ -128,6 +137,7 @@ class FeedController(
     private val feed: Feed,
     private val visibility: VisibilityService,
     private val groups: UserGroupsLookup,
+    private val pins: ReviewerPins,
     private val currentUsers: CurrentUsers,
 ) {
     @GetMapping("/feed")
@@ -141,9 +151,18 @@ class FeedController(
         @RequestParam(required = false)
         types: List<String>?,
         @RequestParam(defaultValue = "40") limit: Int,
+        @Parameter(description = "`pins`: only your pinned reviewers") @RequestParam(required = false) reviewers:
+            String?,
     ): FeedPage {
         val viewer = currentUsers.require().id
-        return feed.page(viewer, scope(viewer, group), types, Cursor.parse(before), limit.coerceIn(1, LIMIT_MAX))
+        val actors =
+            when (reviewers) {
+                null -> null
+                PINS -> pins.of(viewer).toSet()
+                else -> throw ApiException(ErrorCode.BAD_REQUEST, "reviewers=pins", "invalid_reviewers")
+            }
+        val window = FeedWindow(before = Cursor.parse(before), actors = actors)
+        return feed.page(viewer, scope(viewer, group), types, window, limit.coerceIn(1, LIMIT_MAX))
     }
 
     @GetMapping("/feed/summary")
@@ -174,5 +193,6 @@ class FeedController(
 
     private companion object {
         const val LIMIT_MAX = 100
+        const val PINS = "pins"
     }
 }

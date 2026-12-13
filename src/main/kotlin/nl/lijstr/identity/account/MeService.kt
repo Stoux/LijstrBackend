@@ -21,6 +21,7 @@ class MeService(
             username = user.username,
             displayName = user.displayName,
             initials = initials,
+            color = user.color,
             email = user.email,
             uiLang = user.uiLang,
             profilePublic = user.profilePublic,

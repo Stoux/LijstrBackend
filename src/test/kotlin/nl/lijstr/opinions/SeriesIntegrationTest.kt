@@ -14,6 +14,21 @@ class SeriesIntegrationTest : IntegrationTest() {
     private fun viewer() = fixtures.user(permissions = setOf(Permission.MOVIES, Permission.SHOWS))
 
     @Test
+    fun `writing about shows needs the shows permission`() {
+        val show = fixtures.show(episodeCounts = listOf(1))
+        val film = fixtures.movie("Mag wel")
+        val api = loggedIn(fixtures.user(permissions = setOf(Permission.MOVIES)))
+
+        assertEquals(403, api.put("/api/v1/titles/${show.id}/state", mapOf("a" to "yes")).status)
+        assertEquals(
+            403,
+            api.post("/api/v1/titles/${show.id}/log", mapOf("mode" to "new", "rating" to mapOf("s" to 7.0))).status,
+        )
+        assertEquals(403, api.post("/api/v1/episodes/${show.ep(1, 1)}/checkin").status)
+        assertEquals(200, api.put("/api/v1/titles/$film/state", mapOf("a" to "yes")).status)
+    }
+
+    @Test
     fun `check-in moves progress and Up next, the season finale asks for a score`() {
         val me = viewer()
         val show = fixtures.show(episodeCounts = listOf(2, 3))

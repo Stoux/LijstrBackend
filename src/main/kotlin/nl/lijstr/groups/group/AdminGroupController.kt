@@ -14,8 +14,12 @@ import nl.lijstr.platform.audit.AuditLog
 import nl.lijstr.platform.audit.AuditTarget
 import nl.lijstr.platform.error.ApiException
 import nl.lijstr.platform.error.ErrorCode
+import org.slf4j.LoggerFactory
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.http.HttpStatus
+import org.springframework.http.ResponseEntity
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionTemplate
 import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PatchMapping
@@ -53,7 +57,10 @@ class AdminGroupController(
     private val users: UserDirectory,
     private val views: GroupViews,
     private val audit: AuditLog,
+    private val transactions: TransactionTemplate,
 ) {
+    private val log = LoggerFactory.getLogger(javaClass)
+
     @GetMapping("/admin/groups")
     @Operation(operationId = "adminListGroups")
     fun list(): List<Group> {
@@ -129,6 +136,35 @@ class AdminGroupController(
         }
         return view(id)
     }
+
+    /** Empty groups only (no members, nothing on the list), so test groups can go; real ones can't by accident. */
+    @DeleteMapping("/admin/groups/{id}")
+    @Operation(operationId = "adminDeleteGroup", summary = "Delete an empty group (no members, no titles)")
+    fun delete(
+        @PathVariable id: Long,
+    ): ResponseEntity<Unit> {
+        val admin = currentUsers.requirePermission(Permission.ADMIN)
+        val group = groups.findById(id) ?: throw ApiException(ErrorCode.NOT_FOUND)
+        val refused =
+            when {
+                groups.inUse(id) -> "group_not_empty"
+                !deleted(id) -> "group_in_use"
+                else -> null
+            }
+        refused?.let { throw ApiException(ErrorCode.CONFLICT, "Members, titles, lists, nights or stats left", it) }
+        audit.record(admin.id, "group.delete", AuditTarget("group", id), before = settings(group))
+        return ResponseEntity.noContent().build()
+    }
+
+    /** False when lists, movie nights or stats still point at it. */
+    private fun deleted(id: Long): Boolean =
+        try {
+            transactions.executeWithoutResult { groups.delete(id) }
+            true
+        } catch (e: DataIntegrityViolationException) {
+            log.info("Group {} still in use: {}", id, e.mostSpecificCause.message)
+            false
+        }
 
     private fun settings(group: GroupRow): Map<String, Any?> =
         mapOf(

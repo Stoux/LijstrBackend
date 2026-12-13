@@ -13,6 +13,8 @@ import nl.lijstr.identity.GroupRef
 import nl.lijstr.identity.UserDirectory
 import nl.lijstr.identity.UserGroupsLookup
 import nl.lijstr.identity.UserRef
+import nl.lijstr.lists.Lists
+import nl.lijstr.lists.TitleListEntry
 import nl.lijstr.opinions.calculation.Answer
 import nl.lijstr.opinions.calculation.Reaction
 import nl.lijstr.opinions.calculation.Scores
@@ -108,6 +110,8 @@ data class ShowDetail(
     val networks: List<NetworkRef>,
     val group: GroupRef?,
     val lists: List<ListEntry>,
+    /** Your own and your groups' lists (Lijsten) with whether this show is on them; empty when logged out. */
+    val myLists: List<TitleListEntry>,
     val seasons: List<SeasonSummary>,
     val heat: List<HeatRow>,
     val people: List<ShowPerson>,
@@ -130,6 +134,7 @@ class ShowPages(
     private val users: UserDirectory,
     private val feedback: Feedback,
     private val merges: TitleMerges,
+    private val userLists: Lists,
 ) {
     fun show(
         viewer: Long?,
@@ -162,6 +167,7 @@ class ShowPages(
             networks = detail.networks,
             group = group?.ref,
             lists = listed.map { ListEntry(it, it.id in entries, entries[it.id]?.addedBy, entries[it.id]?.addedAt) },
+            myLists = viewer?.let { userLists.forTitle(it, titleId) }.orEmpty(),
             seasons = seasons(titleId, users.langFor(viewer)),
             heat = heat(titleId, people, persons, scores, readable),
             people = showPeople,

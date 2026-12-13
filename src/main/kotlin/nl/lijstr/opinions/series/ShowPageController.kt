@@ -3,6 +3,7 @@ package nl.lijstr.opinions.series
 import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.Parameter
 import io.swagger.v3.oas.annotations.tags.Tag
+import jakarta.servlet.http.HttpServletRequest
 import nl.lijstr.identity.CurrentUsers
 import nl.lijstr.identity.UserDirectory
 import nl.lijstr.opinions.langFor
@@ -31,6 +32,7 @@ class ShowPageController(
     private val feeds: CalendarFeeds,
     private val currentUsers: CurrentUsers,
     private val users: UserDirectory,
+    private val throttle: FeedThrottle,
 ) {
     @GetMapping("/shows/{id}")
     @Operation(operationId = "getShow", summary = "Show page; people come from ?group or your first group listing it")
@@ -102,7 +104,9 @@ class ShowPageController(
     @Operation(operationId = "calendarFeed", summary = "The iCal feed itself (secret URL, no session)")
     fun ics(
         @PathVariable token: String,
+        request: HttpServletRequest,
     ): ResponseEntity<String> {
+        throttle.check(token, request.remoteAddr)
         val body = feeds.ics(token) ?: throw ApiException(ErrorCode.NOT_FOUND)
         return ResponseEntity.ok().contentType(MediaType.parseMediaType("text/calendar;charset=UTF-8")).body(body)
     }

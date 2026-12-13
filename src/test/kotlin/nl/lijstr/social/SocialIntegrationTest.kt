@@ -90,6 +90,14 @@ class SocialIntegrationTest : IntegrationTest() {
         assertEquals(home, all[0]["group"]["slug"].asString())
         assertEquals(listOf(bas.id, kim.id), all.drop(1).map { it["actor"]["id"].asLong() })
         assertEquals(listOf(kim.id, kim.id), onlyHome.map { it["actor"]["id"].asLong() })
+        api.put("/api/v1/me/reviewer-pins", mapOf("userIds" to listOf(bas.id)))
+        val pinned =
+            api
+                .get("/api/v1/feed?reviewers=pins")
+                .body["items"]
+                .values()
+                .map { it["actor"]["id"].asLong() }
+        assertEquals(listOf(bas.id), pinned)
         assertEquals(2, api.get("/api/v1/feed/summary").body["week"]["ratings"].asInt())
         assertEquals(2, api.get("/api/v1/feed/summary?group=$club").body["counts"]["reviews"].asInt())
     }
@@ -162,6 +170,8 @@ class SocialIntegrationTest : IntegrationTest() {
         assertEquals(listOf(bas.id, me.id), reaction["actors"].values().map { it["id"].asLong() })
         assertEquals("😂", reaction["ref"]["emoji"].asString())
         assertEquals("Zie je dit @${kim.username}?", inbox.body["items"][2]["ref"]["bodyMd"].asString())
+        assertEquals("Top", inbox.body["items"][3]["ref"]["answeredMd"].asString())
+        assertEquals("none", with.body["items"][0]["ref"]["precision"].asString())
         assertEquals(3, inbox.body["counts"]["yours"].asInt())
         assertEquals(1, with.body["items"].size())
         assertTrue(with.body["items"][0]["ref"]["suggestionId"].isNumber)
@@ -272,5 +282,33 @@ class SocialIntegrationTest : IntegrationTest() {
                 "keys" to mapOf("p256dh" to "a", "auth" to "b"),
             )
         assertEquals("push_off", api.put("/api/v1/me/push-subscriptions", subscription).body["reason"].asString())
+    }
+
+    @Test
+    fun `the user stream ends with the login`() {
+        val me = fixtures.user()
+        val kim = fixtures.user()
+        fixtures.group(members = arrayOf(me, kim))
+        val api = loggedIn(me)
+        val stream = api.stream("/api/v1/me/stream")
+        loggedIn(kim).post(
+            "/api/v1/titles/${fixtures.movie("Voor")}/log",
+            mapOf(
+                "mode" to "new",
+                "rating" to mapOf("s" to 8.0),
+            ),
+        )
+
+        api.post("/api/v1/auth/logout")
+        loggedIn(kim).post(
+            "/api/v1/titles/${fixtures.movie("Na")}/log",
+            mapOf(
+                "mode" to "new",
+                "rating" to mapOf("s" to 8.0),
+            ),
+        )
+
+        val text = stream.contentAsString
+        assertEquals(1, Regex("event:feed").findAll(text).count(), text)
     }
 }

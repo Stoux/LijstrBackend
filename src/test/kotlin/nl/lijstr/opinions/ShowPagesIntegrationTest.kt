@@ -98,6 +98,8 @@ class ShowPagesIntegrationTest : IntegrationTest() {
         assertEquals(2, season.body["episodes"].size())
         val kimCells = season.body["cells"].values().first { it["u"].asLong() == kim.id }
         assertEquals(true, kimCells["rows"][0]["seen"].asBoolean())
+        assertEquals("Wat een opening", kimCells["rows"][0]["note"]["text"].asString())
+        assertNull(kimCells["rows"][1]["note"])
         assertEquals(9.0, kimCells["rows"][0]["s"].asDouble())
         val tally = season.body["tally"][0]
         assertEquals(1, tally["down"].asInt())
@@ -110,6 +112,28 @@ class ShowPagesIntegrationTest : IntegrationTest() {
         assertEquals(2, episode.body["people"].size())
         assertEquals(1, episode.body["mine"]["t"].asInt())
         assertEquals(404, api.get("/api/v1/shows/${show.id}/seasons/7").status)
+    }
+
+    @Test
+    fun `the iCal feed stops with the account and is throttled`() {
+        val me = viewer()
+        val token =
+            loggedIn(me)
+                .post("/api/v1/me/ical")
+                .body["url"]
+                .asString()
+                .substringAfterLast("/")
+                .removeSuffix(".ics")
+        val before = client().get("/api/v1/ical/$token.ics").status
+
+        db.execute("update app_user set deactivated_at = now() where id = ${me.id}")
+        val after = client().get("/api/v1/ical/$token.ics").status
+        // A guessed token is a 404 until the same token comes too often.
+        val hammered = (1..31).map { client().get("/api/v1/ical/vast-$token.ics").status }.toSet()
+
+        assertEquals(200, before)
+        assertEquals(404, after)
+        assertEquals(setOf(404, 429), hammered)
     }
 
     @Test

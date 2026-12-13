@@ -1,6 +1,7 @@
 package nl.lijstr.opinions.series
 
 import nl.lijstr.catalog.Lang
+import nl.lijstr.identity.Permission
 import nl.lijstr.identity.UserDirectory
 import nl.lijstr.platform.LijstrProperties
 import nl.lijstr.platform.jooq.Tables.CALENDAR_FEED
@@ -52,14 +53,17 @@ class CalendarFeeds(
         db.deleteFrom(CALENDAR_FEED).where(CALENDAR_FEED.USER_ID.eq(userId)).execute()
     }
 
-    /** The feed for [token]; null for an unknown or revoked one. */
+    /** The feed for [token]; null for an unknown or revoked one, or once the account can't watch shows. */
     fun ics(token: String): String? {
         val userId =
             db
                 .select(CALENDAR_FEED.USER_ID)
                 .from(CALENDAR_FEED)
                 .where(CALENDAR_FEED.TOKEN.eq(token))
-                .fetchOne(CALENDAR_FEED.USER_ID) ?: return null
+                .fetchOne(CALENDAR_FEED.USER_ID)
+                ?.let { users.facts(listOf(it))[it] }
+                ?.takeIf { it.active && Permission.SHOWS in it.permissions }
+                ?.id ?: return null
         val lang = if (users.uiLang(userId) == "en") Lang.EN else Lang.NL
         val today = LocalDate.now(clock)
         val items =

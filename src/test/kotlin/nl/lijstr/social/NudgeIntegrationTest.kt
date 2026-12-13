@@ -1,5 +1,6 @@
 package nl.lijstr.social
 
+import nl.lijstr.identity.Permission
 import nl.lijstr.integrations.PlaybackSuggested
 import nl.lijstr.opinions.series.SeriesNudges
 import nl.lijstr.stats.YirSnapshotReady
@@ -67,7 +68,7 @@ class NudgeIntegrationTest : IntegrationTest() {
 
     @Test
     fun `an episode out today and a season just done without a score are told once`() {
-        val me = fixtures.user()
+        val me = fixtures.user(permissions = setOf(Permission.MOVIES, Permission.SHOWS))
         val show = fixtures.show("Nudgeserie", listOf(2, 1), unaired = 1)
         val today = LocalDate.now(clock.withZone(ZoneId.of("Europe/Amsterdam")))
         db.execute("update episode set air_date = '$today' where id = ${show.ep(2, 1)}")

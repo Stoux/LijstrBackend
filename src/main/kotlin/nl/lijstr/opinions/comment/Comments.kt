@@ -111,7 +111,10 @@ class Comments(
         val refs = users.refs(records.map { it.authorId }.toSet()).associateBy { it.id }
         val ids = records.map { it.id }
         val reactions = feedback.reactions(FeedbackTarget.COMMENT, ids, viewer)
-        val mentions = feedback.mentions(FeedbackTarget.COMMENT, ids)
+        // Only people the viewer gets to see in this group; the rest stays plain "@name" text.
+        val shown = visibility.visibleMembers(viewer, group.ref.id) + setOfNotNull(viewer)
+        val mentions =
+            feedback.mentions(FeedbackTarget.COMMENT, ids).mapValues { (_, people) -> people.filter { it.id in shown } }
         return records.mapNotNull { record ->
             refs[record.authorId]?.let {
                 record

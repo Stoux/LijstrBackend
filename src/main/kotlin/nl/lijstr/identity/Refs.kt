@@ -1,5 +1,7 @@
 package nl.lijstr.identity
 
+import com.fasterxml.jackson.annotation.JsonInclude
+
 /** A person as other screens show them. */
 data class UserRef(
     val id: Long,
@@ -7,6 +9,9 @@ data class UserRef(
     val displayName: String,
     val initials: String,
     val avatarUrl: String? = null,
+    /** Their own avatar colour (`#rrggbb`); absent = the default for their id. */
+    @get:JsonInclude(JsonInclude.Include.NON_NULL)
+    val color: String? = null,
 )
 
 /** A group as menus and links show it. */

@@ -38,6 +38,12 @@ data class UpdateMeRequest(
                 "need a login of the last 10 minutes instead (else 403 reauth_required)",
     )
     val currentPassword: String? = null,
+    @field:Schema(description = "Up to 3 letters or digits; empty = back to the automatic ones")
+    @field:Pattern(regexp = "^[\\p{L}\\p{N}]{0,3}$")
+    val initials: String? = null,
+    @field:Schema(description = "Avatar colour `#rrggbb`; empty = back to the default")
+    @field:Pattern(regexp = "^(#[0-9a-fA-F]{6})?$")
+    val color: String? = null,
 )
 
 data class ChangePasswordRequest(
@@ -51,6 +57,7 @@ data class ChangePasswordRequest(
 class MeController(
     private val currentUsers: CurrentUsers,
     private val users: UserRepository,
+    private val look: AccountLook,
     private val meService: MeService,
     private val passwordEncoder: PasswordEncoder,
     private val passwordCheck: PasswordCheck,
@@ -65,7 +72,7 @@ class MeController(
     @Operation(operationId = "finishOnboarding", summary = "Through Welkom: it doesn't come back")
     fun finishOnboarding(): Me {
         val userId = currentUsers.require().id
-        users.finishOnboarding(userId)
+        look.finishOnboarding(userId)
         return meService.me(userId)
     }
 
@@ -81,6 +88,7 @@ class MeController(
         if (email != null) requireReauth(user, body.currentPassword, request)
         if (email != null && users.emailTaken(email, exceptUserId = user.id)) throw ApiException(ErrorCode.EMAIL_TAKEN)
         users.updateProfile(user.id, body.displayName?.trim(), email, body.uiLang, body.profilePublic)
+        look.update(user.id, body.initials?.trim(), body.color?.trim())
         if (email != null) {
             mails.securityNotice(user, SecurityChange.EMAIL_CHANGED, email, to = user.email)
             mails.securityNotice(user, SecurityChange.EMAIL_NOW_YOURS, to = email)

@@ -33,7 +33,10 @@ class ApiExceptionHandler : ResponseEntityExceptionHandler() {
         ex: ApiException,
         request: WebRequest,
     ): ResponseEntity<ApiProblemDetail> =
-        respond(ApiProblemDetail(ex.errorCode, ex.message, reason = ex.reason, redirect = ex.redirect), request)
+        respond(
+            ApiProblemDetail(ex.errorCode, ex.message, ex.fieldErrors, reason = ex.reason, redirect = ex.redirect),
+            request,
+        )
 
     // Let Spring Security's ExceptionTranslationFilter decide between 401 and 403.
     @ExceptionHandler(AccessDeniedException::class, AuthenticationException::class)

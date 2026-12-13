@@ -173,6 +173,37 @@ class SocialReads(
             }
     }
 
+    /** What each reply answers ("jij: …"): the parent comment, else the review it was posted under. */
+    fun answered(commentIds: Collection<Long>): Map<Long, String> {
+        if (commentIds.isEmpty()) return emptyMap()
+        val replies =
+            db
+                .select(COMMENT.ID, COMMENT.PARENT_ID, COMMENT.RATING_ID)
+                .from(COMMENT)
+                .where(COMMENT.ID.`in`(commentIds))
+                .fetch()
+        val parents =
+            db
+                .select(COMMENT.ID, COMMENT.BODY_MD)
+                .from(COMMENT)
+                .where(
+                    COMMENT.ID.`in`(replies.mapNotNull { it.value2() }),
+                    COMMENT.DELETED_AT.isNull,
+                    COMMENT.HIDDEN_AT.isNull,
+                ).fetchMap(COMMENT.ID, COMMENT.BODY_MD)
+        val reviews =
+            db
+                .select(RATING.ID, RATING.REVIEW)
+                .from(RATING)
+                .where(RATING.ID.`in`(replies.mapNotNull { it.value3() }))
+                .fetchMap(RATING.ID, RATING.REVIEW)
+        return replies
+            .mapNotNull { r ->
+                val text = r.value2()?.let(parents::get) ?: r.value3()?.let(reviews::get)
+                text?.takeIf { it.isNotBlank() }?.let { r.value1() to it }
+            }.toMap()
+    }
+
     /** The spots past [viewer]'s progress: an unseen episode, or a season not fully seen. */
     fun gated(
         viewer: Long,

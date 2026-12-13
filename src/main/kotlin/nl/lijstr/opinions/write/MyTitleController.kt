@@ -6,10 +6,15 @@ import io.swagger.v3.oas.annotations.tags.Tag
 import jakarta.validation.Valid
 import jakarta.validation.constraints.Pattern
 import jakarta.validation.constraints.Size
+import nl.lijstr.catalog.Catalog
+import nl.lijstr.catalog.Lang
+import nl.lijstr.catalog.TitleKind
 import nl.lijstr.identity.CurrentUsers
+import nl.lijstr.identity.Permission
 import nl.lijstr.identity.UserGroupsLookup
 import nl.lijstr.opinions.calculation.Answer
 import nl.lijstr.platform.error.ApiException
+import nl.lijstr.platform.error.ApiFieldError
 import nl.lijstr.platform.error.ErrorCode
 import nl.lijstr.watching.NewWatch
 import nl.lijstr.watching.WatchPrecision
@@ -62,6 +67,7 @@ class MyTitleController(
     private val myTitles: MyTitles,
     private val currentUsers: CurrentUsers,
     private val groups: UserGroupsLookup,
+    private val catalog: Catalog,
 ) {
     @GetMapping("/titles/{id}/me")
     @Operation(operationId = "getMyTitle")
@@ -74,7 +80,7 @@ class MyTitleController(
     fun state(
         @PathVariable id: Long,
         @RequestBody body: StateRequest,
-    ): MyTitle = myTitles.changeState(currentUsers.require().id, id, StateChange(body.a, body.w, body.noScoreOk))
+    ): MyTitle = myTitles.changeState(writer(id), id, StateChange(body.a, body.w, body.noScoreOk))
 
     @PostMapping("/titles/{id}/log")
     @Operation(
@@ -86,9 +92,9 @@ class MyTitleController(
         @PathVariable id: Long,
         @Valid @RequestBody body: LogRequest,
     ): MyTitle {
-        val user = currentUsers.require().id
+        val user = writer(id)
         val rating = body.rating?.let { RatingInput(it.s, it.review, it.spoiler, it.visibility) }
-        return myTitles.log(user, id, LogEntry(body.mode, rating, body.watch?.toNew(user)))
+        return myTitles.log(user, id, LogEntry(body.mode, rating, body.watch?.toNew(user, "watch.")))
     }
 
     @PatchMapping("/watches/{id}")
@@ -113,8 +119,22 @@ class MyTitleController(
         @PathVariable token: String,
     ): MyTitle = myTitles.undo(currentUsers.require().id, token)
 
-    // "With whom" only names people you share a group with.
-    private fun WatchRequest.toNew(userId: Long): NewWatch {
+    /** Answering or logging a show needs the shows permission, like the series endpoints. */
+    private fun writer(titleId: Long): Long {
+        val user = currentUsers.require()
+        val show = catalog.listMeta(listOf(titleId), Lang.EN).titles[titleId]?.kind == TitleKind.SHOW
+        return if (show) currentUsers.requirePermission(Permission.SHOWS).id else user.id
+    }
+
+    // "With whom" only names people you share a group with. A dated precision needs its date.
+    private fun WatchRequest.toNew(
+        userId: Long,
+        path: String = "",
+    ): NewWatch {
+        if (precision != WatchPrecision.NONE && at == null) {
+            val error = ApiFieldError("${path}at", "required", "A ${precision.code} watch needs at")
+            throw ApiException(ErrorCode.VALIDATION_FAILED, "Invalid request", fieldErrors = listOf(error))
+        }
         val allowed = groups.coMemberIds(userId)
         if (!allowed.containsAll(
                 with,

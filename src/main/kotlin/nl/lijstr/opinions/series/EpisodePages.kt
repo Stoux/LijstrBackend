@@ -43,7 +43,18 @@ data class EpisodeCell(
     val t: Int?,
     val reactions: List<String>,
     val comment: Boolean,
+    /** Their latest note on the episode ("Fleur: …"), cut short; the thread has the rest. */
+    val note: EpisodeNote? = null,
 )
+
+data class EpisodeNote(
+    val commentId: Long,
+    val text: String,
+    val spoiler: Boolean,
+)
+
+/** How much of a note a cell carries. */
+private const val NOTE_MAX = 140
 
 data class PersonEpisodes(
     val u: Long,
@@ -209,7 +220,32 @@ class EpisodePages(
                     .fetch()
                     .associate { (it.value1() to it.value2()) to it.value3() }
             }
-        return Grid(titleId, seen, marks, reactions, comments)
+        return Grid(titleId, seen, marks, reactions, comments, notes(people, episodeIds, member))
+    }
+
+    /** Per (person, episode): their newest top-level comment that still reads. */
+    private fun notes(
+        people: Set<Long>,
+        episodeIds: List<Long>,
+        member: Boolean,
+    ): Map<Pair<Long, Long>, EpisodeNote> {
+        if (people.isEmpty() || episodeIds.isEmpty()) return emptyMap()
+        return db
+            .select(COMMENT.ID, COMMENT.AUTHOR_ID, COMMENT.EPISODE_ID, COMMENT.BODY_MD, COMMENT.SPOILER)
+            .from(COMMENT)
+            .where(
+                COMMENT.EPISODE_ID.`in`(episodeIds),
+                COMMENT.AUTHOR_ID.`in`(people),
+                COMMENT.PARENT_ID.isNull,
+                COMMENT.DELETED_AT.isNull,
+                COMMENT.HIDDEN_AT.isNull,
+            ).and(if (member) DSL.noCondition() else COMMENT.VISIBILITY.eq("public"))
+            .orderBy(COMMENT.CREATED_AT.desc(), COMMENT.ID.desc())
+            .fetch()
+            .groupBy { it.value2() to it.value3() }
+            .mapValues { (_, rows) ->
+                rows.first().let { EpisodeNote(it.value1(), it.value4().take(NOTE_MAX), it.value5()) }
+            }
     }
 
     private fun tally(
@@ -270,6 +306,7 @@ class EpisodePages(
         val marks: Map<Pair<Long, Long>, EpisodeMark>,
         val reactions: Map<Pair<Long, Long>, List<String>>,
         val comments: Map<Pair<Long, Long>, Int>,
+        val notes: Map<Pair<Long, Long>, EpisodeNote>,
     ) {
         fun cell(
             user: Long,
@@ -283,6 +320,7 @@ class EpisodePages(
                 mark?.thumb,
                 reactions[user to episode.id].orEmpty(),
                 (comments[user to episode.id] ?: 0) > 0,
+                notes[user to episode.id],
             )
         }
     }

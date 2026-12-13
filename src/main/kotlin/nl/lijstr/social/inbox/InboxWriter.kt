@@ -77,7 +77,13 @@ class InboxWriter(
                     InboxKind.WATCHED_WITH,
                     event.fromUserId,
                     event.titleId,
-                    mapOf("suggestionId" to event.suggestionId),
+                    mapOf(
+                        "suggestionId" to event.suggestionId,
+                        "at" to event.at?.toString(),
+                        "precision" to event.precision.code,
+                        "whereKind" to event.whereKind,
+                        "reason" to event.reason,
+                    ),
                 ),
             )
         }

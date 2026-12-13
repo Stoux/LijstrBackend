@@ -63,6 +63,29 @@ class FeedbackIntegrationTest : IntegrationTest() {
     }
 
     @Test
+    fun `outsiders only see mentions of public profiles`() {
+        val me = fixtures.user(profilePublic = true)
+        val open = fixtures.user(profilePublic = true)
+        val hidden = fixtures.user()
+        val (groupId, slug) = fixtures.group(true, true, true, me, open, hidden)
+        val film = fixtures.movie("Publieke film", 2020, 7.0, null, groupId)
+        loggedIn(me).post(
+            "/api/v1/titles/$film/comments",
+            mapOf("bodyMd" to "@${open.username} en @${hidden.username}", "visibility" to "public"),
+        )
+
+        fun mentioned(api: nl.lijstr.support.ApiClient) =
+            api
+                .get("/api/v1/titles/$film/comments?group=$slug")
+                .body[0]["mentions"]
+                .values()
+                .map { it["id"].asLong() }
+
+        assertEquals(listOf(open.id), mentioned(client()))
+        assertEquals(setOf(open.id, hidden.id), mentioned(loggedIn(me)).toSet())
+    }
+
+    @Test
     fun `met jou gezien is confirmed with their date or dismissed`() {
         val me = fixtures.user()
         val kim = fixtures.user()
