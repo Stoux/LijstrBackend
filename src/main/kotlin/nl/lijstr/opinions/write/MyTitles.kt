@@ -65,7 +65,7 @@ data class MyTitle(
     val noScoreOk: Boolean,
     /** While you have no score: an imported nudge ("In 2014: ++") and where the input starts. */
     @get:JsonInclude(JsonInclude.Include.NON_NULL)
-    val hint: ScoreHint? = null,
+    val hint: ImportHint? = null,
     val rating: MyRating?,
     val earlier: List<RatingVersion>,
     val watches: List<WatchView>,
@@ -109,7 +109,7 @@ class MyTitles(
     private val store: OpinionStore,
     private val watches: Watches,
     private val users: UserDirectory,
-    private val hints: ScoreHints,
+    private val hints: ImportHints,
     private val transactions: TransactionTemplate,
     private val events: ApplicationEventPublisher,
     private val clock: Clock,

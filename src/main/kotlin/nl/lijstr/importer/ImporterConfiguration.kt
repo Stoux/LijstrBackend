@@ -1,7 +1,6 @@
 package nl.lijstr.importer
 
 import nl.lijstr.catalog.CatalogSync
-import nl.lijstr.catalog.ShowCatalog
 import nl.lijstr.importer.site2014.Site2014Dump
 import nl.lijstr.importer.site2014.Site2014Importer
 import org.jooq.DSLContext
@@ -69,14 +68,12 @@ class ImporterConfiguration {
     fun site2014Importer(
         environment: Environment,
         sync: CatalogSync,
-        shows: ShowCatalog,
         dsl: DSLContext,
     ): Site2014Importer {
         val p = properties(environment)
         return Site2014Importer(
             dump = { Site2014Dump(p.site2014Url, p.mysqlUser, p.mysqlPassword).read() },
             sync = sync,
-            shows = shows,
             dsl = dsl,
             people = p.site2014People,
             reportDir = p.reportDir,

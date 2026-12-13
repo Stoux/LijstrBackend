@@ -3,7 +3,9 @@ package nl.lijstr.importer.site2014
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class Site2014RulesTest {
     private val show = Show2014(1, "tt1", seasons = 3)
@@ -16,19 +18,19 @@ class Site2014RulesTest {
     ) = Row2014("proef", 1, gezien, season, rating, comment)
 
     @Test
-    fun `seen lines become season states as of then`() {
+    fun `seen lines say how far, as of then`() {
         assertEquals(
-            Plan2014(Site2014Rules.SEEN_ALL, "yes", mapOf(1 to "all", 2 to "all", 3 to "all")),
+            Plan2014(Site2014Rules.SEEN_ALL, "yes", "all", seasons = 3),
             Site2014Rules.plan(row("J", "3"), show),
         )
         assertEquals(Site2014Rules.SEEN_ALL, Site2014Rules.plan(row("J", "5"), show).kind)
         assertEquals(
-            Plan2014(Site2014Rules.SEEN_UPTO, "yes", mapOf(1 to "all", 2 to "all")),
+            Plan2014(Site2014Rules.SEEN_UPTO, "yes", "upto", upto = 2, seasons = 3),
             Site2014Rules.plan(row("J", "2"), show),
         )
-        assertEquals(mapOf(1 to "some", 2 to "some", 3 to "some"), Site2014Rules.plan(row("J", "TV"), show).seasons)
+        assertEquals("tv", Site2014Rules.plan(row("J", "TV"), show).progress)
         assertEquals(
-            Plan2014(Site2014Rules.SEEN_UNSURE, "yes", mapOf(1 to "unsure", 2 to "unsure", 3 to "unsure")),
+            Plan2014(Site2014Rules.SEEN_UNSURE, "yes", "unsure", seasons = 3),
             Site2014Rules.plan(row("J", "?"), show),
         )
     }
@@ -36,13 +38,22 @@ class Site2014RulesTest {
     @Test
     fun `nee, NNI, the comment and the symbol hint`() {
         assertEquals(
-            Plan2014(Site2014Rules.NOT_SEEN, "no", review = "Niks"),
+            Plan2014(
+                Site2014Rules.NOT_SEEN,
+                "no",
+                seasons = 3,
+                hint = "--/-",
+                startScore = BigDecimal("3.7"),
+                comment = "Niks",
+            ),
             Site2014Rules.plan(row("N", rating = 4, comment = " Niks "), show),
         )
-        assertEquals(Plan2014(Site2014Rules.NNI, null), Site2014Rules.plan(row("/", comment = "x"), show))
+        assertEquals(Plan2014(Site2014Rules.NNI, comment = "x"), Site2014Rules.plan(row("/", comment = "x"), show))
+        assertTrue(Site2014Rules.plan(row("/"), show).empty)
+        assertFalse(Site2014Rules.plan(row("/", comment = "x"), show).empty)
         val rated = Site2014Rules.plan(row("J", "1", 9, "Goed"), show)
         assertEquals("++" to BigDecimal("8.2"), rated.hint to rated.startScore)
-        assertEquals("Goed", rated.review)
+        assertEquals("Goed", rated.comment)
         val unknown = Site2014Rules.plan(row("J", "1", 99), show)
         assertEquals("?" to null, unknown.hint to unknown.startScore)
         assertNull(Site2014Rules.plan(row("J", "1"), show).hint)

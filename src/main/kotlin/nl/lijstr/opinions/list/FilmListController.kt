@@ -20,8 +20,8 @@ import nl.lijstr.opinions.calculation.Filled
 import nl.lijstr.opinions.calculation.OpenTitle
 import nl.lijstr.opinions.langFor
 import nl.lijstr.opinions.requireTitle
-import nl.lijstr.opinions.write.ScoreHint
-import nl.lijstr.opinions.write.ScoreHints
+import nl.lijstr.opinions.write.ImportHint
+import nl.lijstr.opinions.write.ImportHints
 import nl.lijstr.platform.error.ApiException
 import nl.lijstr.platform.error.ErrorCode
 import org.springframework.http.CacheControl
@@ -41,9 +41,9 @@ data class OpenEntry(
     val seenBy: Int,
     val groupAvg: Double?,
     val suggestedBy: Long? = null,
-    /** Nog een cijfer: an imported nudge ("In 2014: ++") and where the score input starts. */
+    /** Nog een cijfer and shows: the imported line ("In 2014: t/m S3 · ++"), the score input starts there. */
     @get:JsonInclude(JsonInclude.Include.NON_NULL)
-    val hint: ScoreHint? = null,
+    val hint: ImportHint? = null,
     /** A media server saw you play it: "Gezien?" from playback. */
     val playback: Boolean = false,
 )
@@ -80,7 +80,7 @@ class FilmListController(
     private val pins: ReviewerPins,
     private val coMembers: UserGroupsLookup,
     private val catalog: Catalog,
-    private val hints: ScoreHints,
+    private val hints: ImportHints,
     private val openShows: OpenShows,
 ) {
     @GetMapping("/groups/{slug}/films")
@@ -141,13 +141,14 @@ class FilmListController(
                 val playback = it.titleId in suggested && suggested[it.titleId] == null
                 OpenEntry(it.titleId, it.seenBy, it.groupAverage, suggested[it.titleId], playback = playback)
             }
-        val hinted = hints.of(viewer, buckets.noScore.map { it.titleId })
+        val shows = openShows.of(group, viewer)
+        val hinted = hints.of(viewer, buckets.noScore.map { it.titleId } + shows.map { it.id })
         return OutstandingView(
             buckets.todo.entries(),
             buckets.forYou.entries(),
             buckets.noScore.entries().map { it.copy(hint = hinted[it.id]) },
             buckets.notSeen.entries(),
-            openShows.of(group, viewer),
+            shows.map { it.copy(hint = hinted[it.id]) },
         )
     }
 

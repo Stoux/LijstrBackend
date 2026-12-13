@@ -2,6 +2,8 @@ package nl.lijstr.opinions.series
 
 import com.fasterxml.jackson.annotation.JsonInclude
 import nl.lijstr.opinions.calculation.Answer
+import nl.lijstr.opinions.write.ImportHint
+import nl.lijstr.opinions.write.ImportHints
 import nl.lijstr.opinions.write.MyRating
 import nl.lijstr.opinions.write.OpinionStore
 import nl.lijstr.opinions.write.RatingVersion
@@ -54,6 +56,8 @@ data class MyShow(
     val seasonRatings: List<SeasonRating>,
     val run: RunView?,
     val upNext: Ep?,
+    /** Until you score the show: the imported line as one card ("In 2014: t/m S3 · ++"). */
+    val hint: ImportHint? = null,
     val undo: String? = null,
 )
 
@@ -63,6 +67,7 @@ class MyShows(
     private val progress: SeriesProgress,
     private val store: OpinionStore,
     private val watches: EpisodeWatches,
+    private val hints: ImportHints,
 ) {
     fun of(
         userId: Long,
@@ -71,6 +76,7 @@ class MyShows(
         val person =
             progress.of(listOf(userId), listOf(titleId))[userId to titleId] ?: throw ApiException(ErrorCode.NOT_FOUND)
         val ratings = store.ratings(userId, titleId)
+        val latest = ratings.firstOrNull { it.latest }
         val seasons = catalog.seasons(titleId)
         val run = watches.activeRuns(listOf(userId), listOf(titleId))[userId to titleId]
         val runView =
@@ -98,7 +104,7 @@ class MyShows(
             includeSpecials = person.viewing.includeSpecials,
             progress = person.progress,
             seasonStates = person.states.map { SeasonStateView(it.season, it.kind, it.upto) },
-            rating = ratings.firstOrNull { it.latest }?.mine(),
+            rating = latest?.mine(),
             earlier = ratings.filter { !it.latest }.map { it.version() },
             seasonRatings =
                 seasons.mapNotNull { season ->
@@ -116,6 +122,7 @@ class MyShows(
                 },
             run = runView,
             upNext = runView?.progress?.next ?: person.progress.next,
+            hint = if (latest?.score == null) hints.of(userId, listOf(titleId))[titleId] else null,
         )
     }
 

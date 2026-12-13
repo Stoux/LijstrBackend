@@ -4,7 +4,6 @@ import io.mockk.every
 import io.mockk.mockk
 import nl.lijstr.TestcontainersConfiguration
 import nl.lijstr.catalog.CatalogSync
-import nl.lijstr.catalog.ShowCatalog
 import nl.lijstr.catalog.external.ExternalApiConfiguration
 import nl.lijstr.catalog.external.fixture
 import nl.lijstr.catalog.external.tmdb.TmdbClient
@@ -15,8 +14,8 @@ import nl.lijstr.catalog.external.tmdb.TmdbShow
 import nl.lijstr.importer.IMPORT_PROFILE
 import nl.lijstr.importer.ImportStore
 import nl.lijstr.platform.jooq.Tables.GROUP_TITLE
+import nl.lijstr.platform.jooq.Tables.IMPORT_HINT
 import nl.lijstr.platform.jooq.Tables.RATING
-import nl.lijstr.platform.jooq.Tables.SCORE_HINT
 import nl.lijstr.platform.jooq.Tables.SEASON
 import nl.lijstr.platform.jooq.Tables.SEASON_STATE
 import nl.lijstr.platform.jooq.Tables.TITLE_STATE
@@ -44,7 +43,6 @@ import kotlin.test.assertFalse
 @Import(TestcontainersConfiguration::class, Site2014ImporterTest.FakeTmdb::class)
 class Site2014ImporterTest(
     @Autowired private val sync: CatalogSync,
-    @Autowired private val shows: ShowCatalog,
     @Autowired private val dsl: DSLContext,
 ) {
     private class Scene(
@@ -57,7 +55,7 @@ class Site2014ImporterTest(
     )
 
     @Test
-    fun `the 2014 series fill the gaps, existing v3 data wins, a re-run changes nothing`() {
+    fun `the 2014 series become hint cards only, v3 data stays as it was, a re-run changes nothing`() {
         val scene = scene()
         val report = scene.importer.run()
         // Show 3 isn't on TMDB, so not clean; everything else went in.
@@ -71,11 +69,7 @@ class Site2014ImporterTest(
                 "line: op TV" to 1,
                 "line: tot S{n}" to 1,
                 "line: nee" to 1,
-                "answers written" to 4,
-                "season states kept" to 1,
-                "reviews written" to 1,
-                "reviews kept (already rated)" to 1,
-                "hints written" to 2,
+                "hints written" to 4,
                 "shows put on the group list" to 2,
             )
         assertEquals(expected, expected.mapValues { report.counts[it.key] })
@@ -89,24 +83,16 @@ class Site2014ImporterTest(
                 .fetchSet { it.value1() to it.value2() },
         )
         anna(scene)
-        // Bram: his own season state and rating stay; NNI left no trace.
+        // No answers, progress or reviews from 2014: Bram's own state and rating are all there is.
         assertEquals(listOf("some"), states(scene.bram, scene.one))
-        assertEquals(
-            "no",
-            dsl.fetchValue(
-                TITLE_STATE.ANSWER,
-                TITLE_STATE.USER_ID.eq(scene.bram).and(TITLE_STATE.TITLE_ID.eq(scene.two)),
-            ),
-        )
+        assertEquals(emptyList<String>(), states(scene.anna, scene.one))
+        assertEquals(0, dsl.fetchCount(TITLE_STATE, TITLE_STATE.ANSWER.ne("none")))
+        assertEquals(1, dsl.fetchCount(RATING))
+        val nee = hint(scene.bram, scene.two)
+        assertEquals("no" to "Niks voor mij", nee.seen to nee.comment)
 
         val again = scene.importer.run().counts
-        listOf(
-            "answers written",
-            "season states written",
-            "reviews written",
-            "hints written",
-            "shows put on the group list",
-        ).forEach {
+        listOf("hints written", "shows put on the group list").forEach {
             assertEquals(0, again[it], it)
         }
     }
@@ -114,30 +100,30 @@ class Site2014ImporterTest(
     /** Anna wanted show 1 and saw all of it in 2014, dated by the change log; show 2 on TV. */
     private fun anna(scene: Scene) {
         val (anna, one, two) = Triple(scene.anna, scene.one, scene.two)
-        val state =
-            dsl
-                .selectFrom(
-                    TITLE_STATE,
-                ).where(TITLE_STATE.USER_ID.eq(anna), TITLE_STATE.TITLE_ID.eq(one))
-                .fetchSingle()
-        assertEquals("yes" to false, state.answer to state.wantToSee)
+        assertEquals(
+            true,
+            dsl.fetchValue(TITLE_STATE.WANT_TO_SEE, TITLE_STATE.USER_ID.eq(anna).and(TITLE_STATE.TITLE_ID.eq(one))),
+        )
+        val card = hint(anna, one)
+        assertEquals(listOf("yes", "all", "3"), listOf(card.seen, card.progress, card.seasons.toString()))
+        assertEquals("++" to BigDecimal("8.2"), card.hint to card.startScore)
+        assertEquals("Heel goed", card.comment)
         assertEquals(
             LocalDate.of(2013, 5, 1),
-            state.answeredAt!!.atZoneSameInstant(ZoneId.of("Europe/Amsterdam")).toLocalDate(),
+            card.createdAt.atZoneSameInstant(ZoneId.of("Europe/Amsterdam")).toLocalDate(),
         )
-        assertEquals(listOf("all", "all", "all"), states(anna, one))
-        assertEquals(listOf("some", "some"), states(anna, two))
-        val hint =
-            dsl
-                .selectFrom(
-                    SCORE_HINT,
-                ).where(SCORE_HINT.USER_ID.eq(anna), SCORE_HINT.TITLE_ID.eq(one))
-                .fetchSingle()
-        assertEquals("++" to BigDecimal("8.2"), hint.hint to hint.startScore)
-        val review = dsl.selectFrom(RATING).where(RATING.USER_ID.eq(anna), RATING.TITLE_ID.eq(one)).fetchSingle()
-        assertEquals("Heel goed" to null, review.review to review.score)
-        assertEquals("?", dsl.fetchValue(SCORE_HINT.HINT, SCORE_HINT.USER_ID.eq(anna).and(SCORE_HINT.TITLE_ID.eq(two))))
+        val tv = hint(anna, two)
+        assertEquals("tv" to "?", tv.progress to tv.hint)
     }
+
+    private fun hint(
+        userId: Long,
+        titleId: Long,
+    ) = dsl
+        .selectFrom(
+            IMPORT_HINT,
+        ).where(IMPORT_HINT.USER_ID.eq(userId), IMPORT_HINT.TITLE_ID.eq(titleId))
+        .fetchSingle()
 
     /** Already in v3: Bram rated show 2 and has a state on show 1's first season; Anna wants show 1. */
     private fun scene(): Scene {
@@ -148,7 +134,6 @@ class Site2014ImporterTest(
             Site2014Importer(
                 { Site2014Dump(mysql.jdbcUrl, mysql.username, mysql.password).read() },
                 sync,
-                shows,
                 dsl,
                 mapOf("anna" to anna.id, "bram" to bram.id),
                 Files.createTempDirectory("import-2014"),

@@ -1,7 +1,6 @@
 package nl.lijstr.importer.site2014
 
 import nl.lijstr.catalog.CatalogSync
-import nl.lijstr.catalog.ShowCatalog
 import nl.lijstr.catalog.TitleKind
 import nl.lijstr.importer.CountCheck
 import nl.lijstr.importer.ImportStore
@@ -44,19 +43,17 @@ data class Site2014Report(
 private class Applied(
     val writer: Site2014Writer,
     val kinds: Map<String, Int>,
-    val missingSeasons: Int,
     val noTitle: Int,
 )
 
 /**
  * The 2014 PHP site's series (import-mapping.md "2014 site") on top of an imported v3 database: shows
  * by their IMDb id through TMDB, lines of the people in [people] (table prefix → Lijstr user id; the
- * rest are skipped and counted). Re-runnable, existing v3 data wins.
+ * rest are skipped and counted) as hint cards only. Re-runnable.
  */
 class Site2014Importer(
     private val dump: () -> Site2014Data,
     private val sync: CatalogSync,
-    private val shows: ShowCatalog,
     private val dsl: DSLContext,
     private val people: Map<String, Long>,
     private val reportDir: Path,
@@ -102,10 +99,8 @@ class Site2014Importer(
         mapped: Map<String, List<Row2014>>,
         titles: Map<Int, Long>,
     ): Applied {
-        val seasonIds = shows.seasonIds(titles.values)
         val byNumber = data.shows.associateBy { it.number }
         val kinds = sortedMapOf<String, Int>()
-        var missing = 0
         var noTitle = 0
         val first = mutableMapOf<Long, Pair<Long, OffsetDateTime>>()
         mapped.forEach { (person, rows) ->
@@ -119,7 +114,7 @@ class Site2014Importer(
                     kinds.merge(plan.kind, 1, Int::plus)
                     val at = noon(data.changed[person to row.show] ?: FALLBACK)
                     val userId = people.getValue(person)
-                    missing += writer.write(userId, titleId, plan, seasonIds[titleId].orEmpty(), at)
+                    writer.write(userId, titleId, plan, at)
                     first.merge(titleId, userId to at) { a, b -> if (b.second < a.second) b else a }
                 }
             }
@@ -131,7 +126,7 @@ class Site2014Importer(
                 writer.list(group, titleId, by, at)
             }
         }
-        return Applied(writer, kinds, missing, noTitle)
+        return Applied(writer, kinds, noTitle)
     }
 
     private fun counts(
@@ -154,13 +149,6 @@ class Site2014Importer(
             "lines" to mapped.values.sumOf { it.size },
         ) + applied.kinds.mapKeys { "line: ${it.key}" } +
             linkedMapOf(
-                "answers written" to w.answers.written,
-                "answers kept (v3 had one)" to w.answers.kept,
-                "season states written" to w.seasons.written,
-                "season states kept" to w.seasons.kept,
-                "seasons not in the catalog" to applied.missingSeasons,
-                "reviews written" to w.reviews.written,
-                "reviews kept (already rated)" to w.reviews.kept,
                 "hints written" to w.hints.written,
                 "hints kept" to w.hints.kept,
                 "shows put on the group list" to w.listed.written,

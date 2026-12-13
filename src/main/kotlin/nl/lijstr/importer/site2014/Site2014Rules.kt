@@ -20,23 +20,28 @@ data class Row2014(
     val comment: String,
 )
 
-/** What a line becomes ([kind] names it in the report). */
+/** What a line becomes: one hint card ([kind] names it in the report). */
 data class Plan2014(
     val kind: String,
-    /** `yes` / `no`; null = nothing. */
-    val answer: String?,
-    /** Season number to state (`all`, `some`, `unsure`). */
-    val seasons: Map<Int, String> = emptyMap(),
+    /** `yes` / `no`; null = not filled in. */
+    val seen: String? = null,
+    /** `all`, `upto` (seasons 1..[upto]), `tv` or `unsure`. */
+    val progress: String? = null,
+    val upto: Int? = null,
+    /** The show's season count back then. */
+    val seasons: Int? = null,
     val hint: String? = null,
     val startScore: BigDecimal? = null,
-    val review: String? = null,
-)
+    val comment: String? = null,
+) {
+    /** An NNI line with nothing on it. */
+    val empty: Boolean get() = seen == null && hint == null && comment == null
+}
 
 /**
- * The 2014 site's series lines in v3 terms (import-mapping.md "2014 site", Leon 13 Dec): gezien → all
- * seasons of then, tot S{n} → 1..n, op TV → `some`, J + ? → `unsure`, nee → `no`, `/` (NNI, "nog niet
- * ingevuld") → nothing. The symbol score is only a hint for "Nog een cijfer"; the comment is the
- * show review.
+ * The 2014 site's series lines (import-mapping.md "2014 site"). Leon, 13 Dec: the data is too old to
+ * lead, so the whole line (gezien J / N, how far, symbol score, comment) is only a hint card ("In 2014:
+ * t/m S3 · ++"), never your answer, progress or review. The symbol also starts the score input.
  */
 object Site2014Rules {
     /** Rating 1..11 in half steps (Leon, checked against the dump). */
@@ -55,20 +60,17 @@ object Site2014Rules {
         row: Row2014,
         show: Show2014,
     ): Plan2014 {
-        val review = row.comment.trim().takeIf { it.isNotEmpty() }
-        return when (row.gezien) {
-            "J" -> {
-                seen(row, show).copy(review = review, hint = hint(row.rating), startScore = startScore(row.rating))
+        val base =
+            when (row.gezien) {
+                "J" -> seen(row, show)
+                "N" -> Plan2014(NOT_SEEN, "no", seasons = show.seasons)
+                else -> Plan2014(NNI)
             }
-
-            "N" -> {
-                Plan2014(NOT_SEEN, "no", review = review)
-            }
-
-            else -> {
-                Plan2014(NNI, null)
-            }
-        }
+        return base.copy(
+            hint = hint(row.rating),
+            startScore = startScore(row.rating),
+            comment = row.comment.trim().takeIf { it.isNotEmpty() },
+        )
     }
 
     /** "In 2014: ++"; "?" for the don't-know score. */
@@ -91,12 +93,12 @@ object Site2014Rules {
         show: Show2014,
     ): Plan2014 {
         val upto = row.season.trim().toIntOrNull()
-        val all = (1..show.seasons)
+        val seen = Plan2014(SEEN_UNSURE, "yes", "unsure", seasons = show.seasons)
         return when {
-            upto != null && upto >= show.seasons -> Plan2014(SEEN_ALL, "yes", all.associateWith { "all" })
-            upto != null -> Plan2014(SEEN_UPTO, "yes", (1..upto).associateWith { "all" })
-            row.season.trim() == "TV" -> Plan2014(ON_TV, "yes", all.associateWith { "some" })
-            else -> Plan2014(SEEN_UNSURE, "yes", all.associateWith { "unsure" })
+            upto != null && upto >= show.seasons -> seen.copy(kind = SEEN_ALL, progress = "all")
+            upto != null -> seen.copy(kind = SEEN_UPTO, progress = "upto", upto = upto)
+            row.season.trim() == "TV" -> seen.copy(kind = ON_TV, progress = "tv")
+            else -> seen
         }
     }
 }
