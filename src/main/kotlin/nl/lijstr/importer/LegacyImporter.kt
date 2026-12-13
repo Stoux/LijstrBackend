@@ -8,13 +8,18 @@ import java.time.Duration
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
-/** One full import run: read the dump, match movies, write everything, report. Safe to run again. */
+/**
+ * One full import run: read the dump, match movies, write everything, report. Safe to run again.
+ * [catalogOnly] stops after matching: the films are in the catalog under their old ids, no user data
+ * is written (the production pre-warm before cutover).
+ */
 class LegacyImporter(
     private val dump: () -> LegacyData,
     private val matcher: MovieMatcher,
     private val store: ImportStore,
     private val dsl: DSLContext,
     private val reportDir: Path,
+    private val catalogOnly: Boolean = false,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -35,8 +40,14 @@ class LegacyImporter(
                 .groupBy({ it.value }, { it.key })
                 .filterValues { it.size > 1 }
         check(shared.isEmpty()) { "Old movies share a TMDB title, merge them first: ${shared.values}" }
+        val duration = { Duration.ofNanos(System.nanoTime() - started) }
+        if (catalogOnly) {
+            val report = ImportReport(duration(), data.movies.size, match, emptyList(), emptyList(), emptyMap())
+            log.info("Catalog only, no user data written. {}", report.summary())
+            return report
+        }
         store.write(plan, match.titles, match.unmatched, resolutions)
-        val report = ImportReport.build(data, plan, match, dsl, Duration.ofNanos(System.nanoTime() - started))
+        val report = ImportReport.build(data, plan, match, dsl, duration())
         val file = reportDir.resolve("import-${LocalDateTime.now().format(STAMP)}.md")
         Files.createDirectories(reportDir)
         Files.writeString(file, report.markdown())

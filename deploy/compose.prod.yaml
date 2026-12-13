@@ -1,0 +1,97 @@
+# Production stack on the VPS, next to the old site, behind the existing jwilder nginx-proxy
+# (+ acme-companion for Let's Encrypt). See RUNBOOK.md. Values come from `.env` next to this file
+# (copy `.env.prod.example`); `docker compose -f compose.prod.yaml config` checks it.
+#
+# Networks: `web` is the only service on the proxy's network. The backend talks to the web container
+# and the internet (TMDB, Postmark, media servers) on `app`, and to Postgres on `data`, which has no
+# way out at all.
+# Its own project name: plain `lijstr` is the local dev stack's, and maybe the old site's.
+name: lijstr-v3
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: lijstr
+      POSTGRES_USER: ${LIJSTR_DB_USER:?set LIJSTR_DB_USER}
+      POSTGRES_PASSWORD: ${LIJSTR_DB_PASSWORD:?set LIJSTR_DB_PASSWORD}
+    volumes:
+      # Postgres 18 keeps its data in a versioned folder under this path. Add the volume to the server's backups.
+      - db-data:/var/lib/postgresql
+    networks: [data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d lijstr"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    logging: *logging
+
+  backend:
+    image: ghcr.io/stoux/lijstr-backend:${LIJSTR_BACKEND_TAG:-v3}
+    restart: unless-stopped
+    environment:
+      LIJSTR_DB_URL: jdbc:postgresql://db:5432/lijstr
+      LIJSTR_DB_USER: ${LIJSTR_DB_USER}
+      LIJSTR_DB_PASSWORD: ${LIJSTR_DB_PASSWORD}
+      LIJSTR_APP_KEY: ${LIJSTR_APP_KEY:?set LIJSTR_APP_KEY}
+      LIJSTR_PUBLIC_URL: https://${LIJSTR_HOST:?set LIJSTR_HOST}
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      SENTRY_RELEASE: ${LIJSTR_BACKEND_TAG:-v3}
+      POSTMARK_TOKEN: ${POSTMARK_TOKEN:-}
+      LIJSTR_MAIL_FROM: ${LIJSTR_MAIL_FROM:-Lijstr <noreply@lijstr.nl>}
+      TMDB_API_KEY: ${TMDB_API_KEY:-}
+      MDBLIST_API_KEY: ${MDBLIST_API_KEY:-}
+      LIJSTR_JOBS_ENABLED: ${LIJSTR_JOBS_ENABLED:-true}
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      # Extra JVM flags; the image already sets -XX:MaxRAMPercentage=75.
+      JAVA_TOOL_OPTIONS: ${LIJSTR_JAVA_OPTIONS:-}
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [app, data]
+    # Healthcheck from the image: Actuator on 8091, never published.
+    stop_grace_period: 30s
+    logging: *logging
+
+  web:
+    image: ghcr.io/stoux/lijstr-web:${LIJSTR_WEB_TAG:-v3}
+    restart: unless-stopped
+    environment:
+      LIJSTR_API_UPSTREAM: backend:8090
+      # nginx-proxy routes these hosts here and acme-companion gets their certificates. Extra hosts
+      # (api., www.) are redirected to LIJSTR_HOST by the web container itself.
+      VIRTUAL_HOST: ${LIJSTR_VIRTUAL_HOSTS:-${LIJSTR_HOST}}
+      VIRTUAL_PORT: "80"
+      LETSENCRYPT_HOST: ${LIJSTR_VIRTUAL_HOSTS:-${LIJSTR_HOST}}
+      LETSENCRYPT_EMAIL: ${LETSENCRYPT_EMAIL:-}
+      # The web container sends HSTS itself; nginx-proxy would add a second one.
+      HSTS: "off"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks: [app, proxy]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO /dev/null http://127.0.0.1/ || exit 1"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+    logging: *logging
+
+networks:
+  app: {}
+  data:
+    internal: true
+  proxy:
+    external: true
+    name: ${PROXY_NETWORK:-nginx-proxy}
+
+volumes:
+  db-data:
