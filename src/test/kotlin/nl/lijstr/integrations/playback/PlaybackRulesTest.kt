@@ -29,8 +29,10 @@ class PlaybackRulesTest {
 
     @Test
     fun `the same play seen twice within the window is skipped`() {
-        val context = empty.copy(earlierPlays = listOf(at.minus(Duration.ofHours(5))))
+        val context = empty.copy(earlierPlays = listOf(at.minus(Duration.ofHours(20))))
         assertEquals(PlaybackDecision.Skip("same playback"), PlaybackRules.decide(at, context))
+        val nextDay = empty.copy(earlierPlays = listOf(at.minus(Duration.ofHours(25))))
+        assertEquals(PlaybackDecision.New, PlaybackRules.decide(at, nextDay))
     }
 
     @Test

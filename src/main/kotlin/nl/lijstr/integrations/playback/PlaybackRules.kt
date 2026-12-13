@@ -41,7 +41,7 @@ data class OpenSuggestion(
  */
 object PlaybackRules {
     const val FINISHED_SHARE = 0.9
-    val WINDOW: Duration = Duration.ofHours(6)
+    val WINDOW: Duration = Duration.ofHours(24)
 
     /** Scrobbled or marked played, else at least 90 % of the runtime. */
     fun finished(
