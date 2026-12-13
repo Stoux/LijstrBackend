@@ -98,6 +98,8 @@ class ShowPagesIntegrationTest : IntegrationTest() {
         assertEquals(2, season.body["episodes"].size())
         val kimCells = season.body["cells"].values().first { it["u"].asLong() == kim.id }
         assertEquals(true, kimCells["rows"][0]["seen"].asBoolean())
+        assertEquals("Wat een opening", kimCells["rows"][0]["note"]["text"].asString())
+        assertNull(kimCells["rows"][1]["note"])
         assertEquals(9.0, kimCells["rows"][0]["s"].asDouble())
         val tally = season.body["tally"][0]
         assertEquals(1, tally["down"].asInt())
