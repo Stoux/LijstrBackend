@@ -97,6 +97,8 @@ class ShowQueries(
                 EPISODE.STILL_PATH,
                 EPISODE.IMDB_RATING,
                 EPISODE.IMDB_VOTES,
+                EPISODE.TMDB_RATING,
+                EPISODE.TMDB_VOTES,
             ).map { r ->
                 EpisodeMeta(
                     id = r[EPISODE.ID]!!,
@@ -110,6 +112,8 @@ class ShowQueries(
                     still = r[EPISODE.STILL_PATH],
                     imdb = r[EPISODE.IMDB_RATING],
                     imdbVotes = r[EPISODE.IMDB_VOTES],
+                    tmdb = r[EPISODE.TMDB_RATING],
+                    tmdbVotes = r[EPISODE.TMDB_VOTES],
                 )
             }
         val aired = show.value1() == AIRED
@@ -245,7 +249,7 @@ class ShowQueries(
             .fetch()
             .map { s ->
                 val n = s.number!!.toInt()
-                SeasonMeta(n, s.name, s.airDate, s.posterPath, counts[n] ?: s.episodeCount?.toInt() ?: 0)
+                SeasonMeta(n, s.name, s.airDate, s.posterPath, counts[n] ?: s.episodeCount?.toInt() ?: 0, s.tmdbRating)
             }
     }
 

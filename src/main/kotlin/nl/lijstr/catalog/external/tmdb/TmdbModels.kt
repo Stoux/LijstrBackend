@@ -115,6 +115,7 @@ data class TmdbSeasonSummary(
     val airDate: String? = null,
     val episodeCount: Int? = null,
     val posterPath: String? = null,
+    val voteAverage: Double? = null,
 )
 
 data class TmdbSeason(
@@ -136,6 +137,8 @@ data class TmdbEpisode(
     val airDate: String? = null,
     val runtime: Int? = null,
     val stillPath: String? = null,
+    val voteAverage: Double? = null,
+    val voteCount: Int? = null,
 )
 
 data class TmdbCredits(

@@ -32,6 +32,7 @@ data class SeasonRow(
     val airDate: LocalDate?,
     val episodeCount: Int?,
     val poster: String?,
+    val tmdb: Double? = null,
 )
 
 data class EpisodeRow(
@@ -47,6 +48,7 @@ data class EpisodeRow(
     val still: String?,
     val imdb: Double?,
     val votes: Int?,
+    val tmdb: Double? = null,
 ) {
     fun ref() = EpisodeRef(id, season, number, airDate)
 }
@@ -108,7 +110,7 @@ class ShowCatalogReads(
     ): List<SeasonRow> {
         val ids = seasonNumbers(listOf(titleId)).entries.associate { (id, key) -> key.second to id }
         return shows.episodes(titleId, lang)?.seasons.orEmpty().map {
-            SeasonRow(ids[it.number], it.number, it.name, it.airDate, it.episodes, it.poster)
+            SeasonRow(ids[it.number], it.number, it.name, it.airDate, it.episodes, it.poster, it.tmdb?.toDouble())
         }
     }
 
@@ -145,6 +147,7 @@ class ShowCatalogReads(
             still,
             imdb?.toDouble(),
             imdbVotes,
+            tmdb?.toDouble(),
         )
 
     private companion object {

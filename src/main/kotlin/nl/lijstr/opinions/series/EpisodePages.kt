@@ -33,6 +33,7 @@ data class EpisodeInfo(
     val still: String?,
     val imdb: Double?,
     val votes: Int?,
+    val tmdb: Double? = null,
 )
 
 @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -298,7 +299,7 @@ class EpisodePages(
     }
 
     private fun EpisodeRow.info() =
-        EpisodeInfo(id, season, number, name, overview, airDate, airAt, runtime, still, imdb, votes)
+        EpisodeInfo(id, season, number, name, overview, airDate, airAt, runtime, still, imdb, votes, tmdb)
 
     private class Grid(
         val titleId: Long,

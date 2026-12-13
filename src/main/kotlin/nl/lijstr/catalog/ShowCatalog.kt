@@ -93,6 +93,8 @@ data class SeasonMeta(
     val airDate: LocalDate?,
     val poster: String?,
     val episodes: Int,
+    /** TMDB's season score; null without votes or in an episode group's order. */
+    val tmdb: BigDecimal? = null,
 )
 
 data class EpisodeMeta(
@@ -108,6 +110,8 @@ data class EpisodeMeta(
     val still: String?,
     val imdb: BigDecimal?,
     val imdbVotes: Int?,
+    val tmdb: BigDecimal? = null,
+    val tmdbVotes: Int? = null,
 ) {
     val special: Boolean get() = season == 0
 }

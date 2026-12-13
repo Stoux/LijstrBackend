@@ -119,6 +119,8 @@ class TitleStore(
                             EPISODE.AIR_DATE,
                             EPISODE.RUNTIME_MIN,
                             EPISODE.STILL_PATH,
+                            EPISODE.TMDB_RATING,
+                            EPISODE.TMDB_VOTES,
                         ),
                     ) { q, e ->
                         q.values(
@@ -130,6 +132,8 @@ class TitleStore(
                             e.airDate,
                             e.runtimeMin,
                             e.stillPath,
+                            e.tmdbRating,
+                            e.tmdbVotes,
                         )
                     }
                 insert
@@ -142,6 +146,8 @@ class TitleStore(
                         DSL.`when`(EPISODE.AIR_DATE_TVMAZE, EPISODE.AIR_DATE).otherwise(DSL.excluded(EPISODE.AIR_DATE)),
                     ).set(EPISODE.RUNTIME_MIN, DSL.excluded(EPISODE.RUNTIME_MIN))
                     .set(EPISODE.STILL_PATH, DSL.excluded(EPISODE.STILL_PATH))
+                    .set(EPISODE.TMDB_RATING, DSL.excluded(EPISODE.TMDB_RATING))
+                    .set(EPISODE.TMDB_VOTES, DSL.excluded(EPISODE.TMDB_VOTES))
                     .execute()
             }
             db
@@ -381,14 +387,25 @@ class TitleStore(
                     SEASON.AIR_DATE,
                     SEASON.EPISODE_COUNT,
                     SEASON.POSTER_PATH,
+                    SEASON.TMDB_RATING,
                 ),
-            ) { q, s -> q.values(id, s.number.toShort(), s.name, s.airDate, s.episodeCount?.toShort(), s.posterPath) }
-            .onConflict(SEASON.TITLE_ID, SEASON.NUMBER)
+            ) { q, s ->
+                q.values(
+                    id,
+                    s.number.toShort(),
+                    s.name,
+                    s.airDate,
+                    s.episodeCount?.toShort(),
+                    s.posterPath,
+                    s.tmdbRating,
+                )
+            }.onConflict(SEASON.TITLE_ID, SEASON.NUMBER)
             .doUpdate()
             .set(SEASON.NAME, DSL.excluded(SEASON.NAME))
             .set(SEASON.AIR_DATE, DSL.excluded(SEASON.AIR_DATE))
             .set(SEASON.EPISODE_COUNT, DSL.excluded(SEASON.EPISODE_COUNT))
             .set(SEASON.POSTER_PATH, DSL.excluded(SEASON.POSTER_PATH))
+            .set(SEASON.TMDB_RATING, DSL.excluded(SEASON.TMDB_RATING))
             .execute()
     }
 

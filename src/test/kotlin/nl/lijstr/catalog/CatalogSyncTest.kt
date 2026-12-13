@@ -32,6 +32,7 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.annotation.Import
 import tools.jackson.databind.JsonNode
+import java.math.BigDecimal
 import java.time.LocalDate
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -195,6 +196,24 @@ class CatalogSyncTest(
 
         val seasonOne = dsl.select(SEASON.ID).from(SEASON).where(SEASON.TITLE_ID.eq(id), SEASON.NUMBER.eq(1))
         val pilot = EPISODE.SEASON_ID.`in`(seasonOne).and(EPISODE.NUMBER.eq(1))
+        // TMDB's own scores: a season's from the show, an episode's with its votes; 0 = none
+        assertEquals(
+            listOf(null, BigDecimal("8.4"), BigDecimal("8.0"), null),
+            dsl
+                .select(
+                    SEASON.TMDB_RATING,
+                ).from(SEASON)
+                .where(SEASON.TITLE_ID.eq(id))
+                .orderBy(SEASON.NUMBER)
+                .fetch(SEASON.TMDB_RATING),
+        )
+        val pilotScore =
+            dsl
+                .select(EPISODE.TMDB_RATING, EPISODE.TMDB_VOTES)
+                .from(EPISODE)
+                .where(pilot)
+                .fetchSingle()
+        assertEquals(BigDecimal("8.2") to 179, pilotScore.value1() to pilotScore.value2())
         val nlDate = LocalDate.of(2022, 2, 18)
         dsl
             .update(EPISODE)

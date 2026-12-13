@@ -9,6 +9,8 @@ import nl.lijstr.catalog.external.tmdb.TmdbSeason
 import nl.lijstr.catalog.external.tmdb.TmdbShow
 import nl.lijstr.catalog.external.tmdb.TmdbTranslationData
 import nl.lijstr.catalog.external.tmdb.TmdbTranslations
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.time.LocalDate
 
 /** TMDB responses to [TitleSnapshot]s. Pure, so the rules are easy to test. */
@@ -92,6 +94,7 @@ object TmdbMapper {
                         date(it.airDate),
                         it.episodeCount,
                         it.posterPath,
+                        rating(it.voteAverage),
                     )
                 },
             refreshTier = RefreshTier.show(s.nextEpisodeToAir != null, date(s.lastAirDate), today),
@@ -110,9 +113,15 @@ object TmdbMapper {
                     airDate = date(it.airDate),
                     runtimeMin = it.runtime?.takeIf { r -> r > 0 },
                     stillPath = it.stillPath,
+                    tmdbRating = rating(it.voteAverage).takeIf { _ -> (it.voteCount ?: 0) > 0 },
+                    tmdbVotes = it.voteCount?.takeIf { n -> n > 0 },
                 )
             }
         }
+
+    /** TMDB's 0-10 average with one decimal, like IMDb; 0 means nobody voted. */
+    fun rating(voteAverage: Double?): BigDecimal? =
+        voteAverage?.takeIf { it > 0 }?.let { BigDecimal.valueOf(it).setScale(1, RoundingMode.HALF_UP) }
 
     /** TMDB sends "" for unknown dates. */
     fun date(value: String?): LocalDate? =

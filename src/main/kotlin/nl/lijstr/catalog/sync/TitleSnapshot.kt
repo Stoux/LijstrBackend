@@ -2,6 +2,7 @@ package nl.lijstr.catalog.sync
 
 import nl.lijstr.catalog.Lang
 import nl.lijstr.catalog.TitleKind
+import java.math.BigDecimal
 import java.time.Duration
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
@@ -90,6 +91,8 @@ data class SeasonSnapshot(
     val airDate: LocalDate?,
     val episodeCount: Int?,
     val posterPath: String?,
+    /** TMDB's vote average; null without votes. */
+    val tmdbRating: BigDecimal? = null,
 )
 
 data class EpisodeSnapshot(
@@ -100,6 +103,9 @@ data class EpisodeSnapshot(
     val airDate: LocalDate?,
     val runtimeMin: Int?,
     val stillPath: String?,
+    /** TMDB's vote average and count; null without votes. */
+    val tmdbRating: BigDecimal? = null,
+    val tmdbVotes: Int? = null,
 )
 
 /** How often a title is refreshed from TMDB; `/changes` catches edits in between. */

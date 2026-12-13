@@ -46,6 +46,8 @@ data class SeasonSummary(
     val poster: String?,
     /** Vote-weighted mean of the season's episodes on IMDb. */
     val imdb: Double?,
+    /** TMDB's own season score. */
+    val tmdb: Double? = null,
 )
 
 @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -208,6 +210,7 @@ class ShowPages(
                             e.imdb?.let { r -> e.votes?.let { v -> r to v } }
                         },
                     ),
+                tmdb = season.tmdb,
             )
         }
     }
