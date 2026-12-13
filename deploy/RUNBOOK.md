@@ -36,24 +36,9 @@ cd /srv/lijstr/lijstr-backend/deploy && alias dc='docker compose -f compose.prod
 2. The proxy's network name: `docker inspect <nginx-proxy container> --format '{{json .NetworkSettings.Networks}}'`.
 3. `.env`: `cd lijstr-backend/deploy && cp .env.prod.example .env && chmod 600 .env`, then fill it
    in (section 2). It's gitignored, `git pull` leaves it alone.
-4. A temporary host name (e.g. `v3.lijstr.nl`, an A record to the VPS) as `LIJSTR_HOST`, plus the
-   pre-launch protection below. Then deploy (section 3); the first build takes a few minutes,
-   later ones reuse Docker's and Gradle's caches.
-
-### Pre-launch protection (basic auth)
-
-nginx-proxy puts basic auth on a host when a file named after it exists in its htpasswd folder
-(`/etc/nginx/htpasswd/<VIRTUAL_HOST>` inside the proxy container, usually a mounted volume:
-`docker inspect <nginx-proxy> --format '{{json .Mounts}}'`; add the mount if it isn't there).
-
-```sh
-printf 'preview:%s\n' "$(openssl passwd -apr1)" > <htpasswd folder>/v3.lijstr.nl
-dc restart web        # nginx-proxy rebuilds its config on container events
-```
-
-Tested with nginx-proxy 1.7: 401 without, 200 with credentials, and the app's own 401s don't
-trigger a second prompt (the backend sends no `WWW-Authenticate`). Remove the file and restart
-`web` at launch.
+4. A temporary host name (e.g. `v3.lijstr.nl`, an A record to the VPS) as `LIJSTR_HOST`. No
+   basic auth in front of it: accounts are invite-only. Then deploy (section 3); the first build
+   takes a few minutes, later ones reuse Docker's and Gradle's caches.
 
 ## 2. `.env` values
 
@@ -179,7 +164,7 @@ From `build-plan.md`. Old URLs (step 7) and the old API host (step 8) are alread
 `web` image; they work as soon as the hosts point at it.
 
 - [ ] **1. Ready.** All milestones done, gates green in both repos, the latest commits deployed
-  with `deploy.sh` on the temporary host behind basic auth (sections 1 and 3).
+  with `deploy.sh` on the temporary host (sections 1 and 3).
 - [ ] **2. Dry run locally.** Fresh dump of the live site, import into a scratch database, report
   clean:
   ```sh
@@ -209,8 +194,7 @@ From `build-plan.md`. Old URLs (step 7) and the old API host (step 8) are alread
   `lijstr.nl`, `api.lijstr.nl` and `www.lijstr.nl` from the old site's `VIRTUAL_HOST` /
   `LETSENCRYPT_HOST` and recreate its containers (nginx-proxy load-balances a host over every
   container that claims it, so the old ones must let go first). Then in `.env`:
-  `LIJSTR_HOST=lijstr.nl`, `LIJSTR_VIRTUAL_HOSTS=lijstr.nl,api.lijstr.nl,www.lijstr.nl`, remove
-  the basic auth file, and:
+  `LIJSTR_HOST=lijstr.nl`, `LIJSTR_VIRTUAL_HOSTS=lijstr.nl,api.lijstr.nl,www.lijstr.nl`, and:
   ```sh
   dc up -d     # recreates backend (new public URL) and web (new hosts)
   curl -sI https://api.lijstr.nl/anything | grep -i location   # → https://lijstr.nl/anything
