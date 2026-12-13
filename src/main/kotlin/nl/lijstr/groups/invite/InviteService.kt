@@ -7,6 +7,7 @@ import nl.lijstr.identity.AccountRequest
 import nl.lijstr.identity.Accounts
 import nl.lijstr.identity.GroupRef
 import nl.lijstr.identity.Me
+import nl.lijstr.identity.Permission
 import nl.lijstr.identity.UserDirectory
 import nl.lijstr.platform.LijstrProperties
 import nl.lijstr.platform.audit.AuditLog
@@ -50,8 +51,10 @@ class InviteService(
         groupId: Long?,
         email: String?,
         forExistingUser: Boolean,
+        permissions: Set<Permission> = INVITABLE,
     ): InviteRow {
         groupId?.let { groups.findById(it) ?: throw ApiException(ErrorCode.NOT_FOUND, "Unknown group") }
+        if (!INVITABLE.containsAll(permissions)) throw ApiException(ErrorCode.BAD_REQUEST, "Only movies and shows")
         val now = now()
         val id =
             invites.insert(
@@ -62,6 +65,7 @@ class InviteService(
                 createdBy,
                 now,
                 now.plus(VALIDITY),
+                permissions,
             )
         val invite = invites.findById(id)!!
         invite.email?.let { send(invite) }
@@ -70,7 +74,13 @@ class InviteService(
             createdBy,
             "invite.create",
             AuditTarget("invite", id),
-            after = mapOf("groupId" to groupId, "byMail" to (email != null), "forExistingUser" to forExistingUser),
+            after =
+                mapOf(
+                    "groupId" to groupId,
+                    "byMail" to (email != null),
+                    "forExistingUser" to forExistingUser,
+                    "permissions" to permissions.map { it.code }.sorted(),
+                ),
         )
         return invite
     }
@@ -123,6 +133,8 @@ class InviteService(
                             account.email,
                             account.password,
                             account.uiLang,
+                            invite.permissions,
+                            invite.createdBy,
                         ),
                     )
                 if (!invites.claim(invite.id, id, now())) throw invalid("used")
@@ -212,6 +224,9 @@ class InviteService(
 
     companion object {
         val VALIDITY: Duration = Duration.ofDays(14)
+
+        /** What an invite can grant; the rest stays an admin's call afterwards. */
+        val INVITABLE: Set<Permission> = setOf(Permission.MOVIES, Permission.SHOWS)
 
         /** Frontend route the link points at. */
         const val INVITE_PATH = "/uitnodiging"

@@ -29,8 +29,18 @@ class InviteIntegrationTest : IntegrationTest() {
         val admin = loggedIn(fixtures.admin())
         val (groupId, slug) = fixtures.group()
         val address = "uitgenodigd-${System.nanoTime()}@lijstr.test"
-        val invite = createInvite(admin, mapOf("groupId" to groupId, "email" to address))
+        val invite =
+            createInvite(
+                admin,
+                mapOf(
+                    "groupId" to groupId,
+                    "email" to address,
+                    "permissions" to listOf("movies"),
+                ),
+            )
+        val tooMuch = admin.post("/api/v1/admin/invites", mapOf("permissions" to listOf("admin")))
 
+        assertEquals(400, tooMuch.status)
         assertTrue(invite.body["url"].asString().startsWith("https://lijstr.test/uitnodiging/"))
         assertEquals("pending", invite.body["status"].asString())
         assertEquals(invite.body["url"].asString(), mail.linkTo(address, "/uitnodiging/"))
@@ -53,7 +63,7 @@ class InviteIntegrationTest : IntegrationTest() {
 
         assertEquals(200, accepted.status, accepted.toString())
         assertEquals(slug, accepted.body["groups"][0]["slug"].asString())
-        assertEquals(emptyList(), accepted.body["permissions"].values().toList())
+        assertEquals(listOf("movies"), accepted.body["permissions"].values().map { it.asString() })
         // Public by default, like the old site.
         assertTrue(accepted.body["profilePublic"].asBoolean())
         assertEquals(200, browser.get("/api/v1/me").status)
@@ -63,6 +73,7 @@ class InviteIntegrationTest : IntegrationTest() {
                     invite.body["id"].asLong()
             }
         assertEquals("used", listed["status"].asString())
+        assertEquals(listOf("movies"), listed["permissions"].values().map { it.asString() })
 
         val reused = client().post("/api/v1/invites/${tokenOf(invite)}/accept", newAccount())
         assertEquals("invite_invalid", reused.errorCode())

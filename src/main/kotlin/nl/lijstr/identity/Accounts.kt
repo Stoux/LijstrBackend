@@ -26,6 +26,9 @@ data class AccountRequest(
     /** Null = passkey-only (admin-created accounts). */
     val password: String?,
     val uiLang: String = "nl",
+    /** Granted right away, on behalf of [grantedBy] (the inviter). */
+    val permissions: Set<Permission> = emptySet(),
+    val grantedBy: Long? = null,
 )
 
 data class VerifiedAccount(
@@ -48,15 +51,18 @@ class Accounts(
         request.password?.let(PasswordPolicy::check)
         if (users.usernameTaken(request.username)) throw ApiException(ErrorCode.USERNAME_TAKEN)
         if (users.emailTaken(request.email)) throw ApiException(ErrorCode.EMAIL_TAKEN)
-        return users.insert(
-            NewAccount(
-                username = request.username.trim(),
-                displayName = request.displayName.trim(),
-                email = request.email.trim(),
-                passwordHash = request.password?.let(passwordEncoder::encode),
-                uiLang = request.uiLang,
-            ),
-        )
+        val id =
+            users.insert(
+                NewAccount(
+                    username = request.username.trim(),
+                    displayName = request.displayName.trim(),
+                    email = request.email.trim(),
+                    passwordHash = request.password?.let(passwordEncoder::encode),
+                    uiLang = request.uiLang,
+                ),
+            )
+        if (request.permissions.isNotEmpty()) users.replacePermissions(id, request.permissions, request.grantedBy)
+        return id
     }
 
     /** Starts a session for [userId] (no remember-me) and returns their [Me]. */

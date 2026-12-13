@@ -2,6 +2,7 @@ package nl.lijstr.groups.invite
 
 import com.fasterxml.jackson.annotation.JsonValue
 import io.swagger.v3.oas.annotations.media.Schema
+import nl.lijstr.identity.Permission
 import nl.lijstr.platform.jooq.Tables.INVITE
 import nl.lijstr.platform.jooq.tables.records.InviteRecord
 import org.jooq.DSLContext
@@ -30,6 +31,8 @@ data class InviteRow(
     val usedBy: Long?,
     val usedAt: OffsetDateTime?,
     val revokedAt: OffsetDateTime?,
+    /** Granted to the account the link makes. */
+    val permissions: Set<Permission>,
 ) {
     fun status(now: OffsetDateTime): InviteStatus =
         when {
@@ -68,9 +71,11 @@ class InviteRepository(
         createdBy: Long,
         createdAt: OffsetDateTime,
         expiresAt: OffsetDateTime,
+        permissions: Set<Permission>,
     ): Long =
         db
             .insertInto(INVITE)
+            .set(INVITE.PERMISSIONS, permissions.map { it.code }.toTypedArray())
             .set(INVITE.TOKEN, token)
             .set(INVITE.GROUP_ID, groupId)
             .set(INVITE.EMAIL, email)
@@ -130,5 +135,6 @@ class InviteRepository(
             usedBy,
             usedAt,
             revokedAt,
+            permissions.map(Permission::fromCode).toSet(),
         )
 }

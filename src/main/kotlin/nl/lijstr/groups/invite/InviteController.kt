@@ -120,6 +120,7 @@ data class Invite(
     val createdAt: OffsetDateTime,
     val expiresAt: OffsetDateTime,
     val status: InviteStatus,
+    val permissions: List<Permission>,
 )
 
 data class CreateInviteRequest(
@@ -127,6 +128,9 @@ data class CreateInviteRequest(
     /** When set, the link is mailed there. */
     @field:Email @field:Size(max = 254) val email: String? = null,
     @field:Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED) val forExistingUser: Boolean = false,
+    /** movies and/or shows, granted to the new account. */
+    @field:Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+    val permissions: List<Permission> = InviteService.INVITABLE.toList(),
 )
 
 @RestController
@@ -152,7 +156,7 @@ class AdminInviteController(
         @Valid @RequestBody body: CreateInviteRequest,
     ): Invite {
         val admin = currentUsers.requirePermission(Permission.ADMIN)
-        return view(invites.create(admin.id, body.groupId, body.email, body.forExistingUser))
+        return view(invites.create(admin.id, body.groupId, body.email, body.forExistingUser, body.permissions.toSet()))
     }
 
     @PostMapping("/admin/invites/{id}/revoke")
@@ -183,5 +187,6 @@ class AdminInviteController(
             createdAt = invite.createdAt,
             expiresAt = invite.expiresAt,
             status = invite.status(OffsetDateTime.now(clock)),
+            permissions = invite.permissions.sortedBy { it.ordinal },
         )
 }
