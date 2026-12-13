@@ -161,7 +161,7 @@ class LegacyImporterTest(
         assertEquals(listOf(false, true), annaOn10.map { it.latest })
         assertEquals(BigDecimal("6.5"), annaOn10[0].score)
         assertEquals(annaOn10[1].createdAt, annaOn10[0].supersededAt)
-        assertEquals("members", annaOn10[1].visibility)
+        assertEquals("public", annaOn10[1].visibility)
         val whyNot = dsl.selectFrom(RATING).where(RATING.USER_ID.eq(1), RATING.TITLE_ID.eq(11)).fetchSingle()
         assertNull(whyNot.score)
         assertEquals("Te eng", whyNot.review)

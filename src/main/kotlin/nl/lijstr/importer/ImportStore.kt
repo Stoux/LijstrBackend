@@ -186,7 +186,7 @@ class ImportStore(
             ),
             plan.ratings.mapNotNull { r ->
                 titles[r.movieId]?.let {
-                    listOf(r.userId, it, r.score, r.review, MEMBERS, r.latest, r.createdAt.orNow(), r.supersededAt)
+                    listOf(r.userId, it, r.score, r.review, PUBLIC, r.latest, r.createdAt.orNow(), r.supersededAt)
                 }
             },
         )
@@ -210,7 +210,7 @@ class ImportStore(
             COMMENT,
             listOf(COMMENT.AUTHOR_ID, COMMENT.TITLE_ID, COMMENT.BODY_MD, COMMENT.VISIBILITY, COMMENT.CREATED_AT),
             plan.comments.mapNotNull { c ->
-                titles[c.movieId]?.let { listOf(c.authorId, it, c.body, MEMBERS, c.createdAt.orNow()) }
+                titles[c.movieId]?.let { listOf(c.authorId, it, c.body, PUBLIC, c.createdAt.orNow()) }
             },
         )
     }
@@ -320,7 +320,9 @@ class ImportStore(
         const val SOURCE = "import_lijstr"
         const val LEGACY_GROUP_NAME = "De Lijstr OG"
         const val LEGACY_GROUP_SLUG = "de-lijstr-og"
-        private const val MEMBERS = "members"
+
+        /** The old site showed every review and comment logged out; members-only is per item later. */
+        private const val PUBLIC = "public"
         private const val TITLE_ID_FLOOR = 100_000
     }
 }
