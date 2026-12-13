@@ -21,6 +21,7 @@ import nl.lijstr.catalog.sync.TitleStore
 import nl.lijstr.platform.error.ApiException
 import nl.lijstr.platform.error.ErrorCode
 import nl.lijstr.platform.jooq.Tables.FIELD_HISTORY
+import nl.lijstr.platform.jooq.Tables.PERSON
 import nl.lijstr.platform.jooq.Tables.SCORE_HISTORY
 import nl.lijstr.platform.jooq.Tables.TITLE
 import org.jooq.DSLContext
@@ -180,6 +181,14 @@ class CatalogServiceTest(
         val person = assertNotNull(catalog.person(1925, Lang.NL))
         assertEquals("French actor.", person.bio)
         assertEquals(haine, person.credits.single { it.tmdbId == 406L }.id)
+        val stored =
+            dsl
+                .select(PERSON.ID)
+                .from(PERSON)
+                .where(PERSON.TMDB_ID.eq(1925))
+                .fetchOne(PERSON.ID)
+        assertNotNull(stored)
+        assertEquals(stored, person.personId)
         assertTrue(person.credits.zipWithNext().all { (a, b) -> (a.year ?: 0) >= (b.year ?: 0) })
         assertNull(catalog.person(1, Lang.NL))
     }

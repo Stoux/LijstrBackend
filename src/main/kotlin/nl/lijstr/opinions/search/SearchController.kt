@@ -67,6 +67,8 @@ data class PersonPage(
     val profile: String?,
     val bio: String?,
     val credits: List<PersonCreditHit>,
+    /** Our person id (cast links on title pages use it); absent for someone only TMDB knows. */
+    val personId: Long? = null,
 )
 
 data class EnsureRequest(
@@ -168,7 +170,7 @@ class SearchController(
             person.credits.zip(
                 hits,
             ) { credit, hit -> PersonCreditHit(hit, credit.role, credit.character, credit.job) }
-        return PersonPage(person.tmdbId, person.name, person.profile, person.bio, credits)
+        return PersonPage(person.tmdbId, person.name, person.profile, person.bio, credits, person.personId)
     }
 
     /** Adds your groups' lists, your answer and (when asked) Verwacht to hits we have in the catalog. */
