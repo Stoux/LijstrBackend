@@ -41,5 +41,5 @@ class UserDirectory(
 
     private fun UserAccount.toPerson() = Initials.Person(id, displayName, initials)
 
-    private fun UserAccount.toRef(initials: String) = UserRef(id, username, displayName, initials)
+    private fun UserAccount.toRef(initials: String) = UserRef(id, username, displayName, initials, color = color)
 }

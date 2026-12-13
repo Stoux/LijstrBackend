@@ -8,6 +8,8 @@ data class Me(
     val username: String,
     val displayName: String,
     val initials: String,
+    /** Your own avatar colour `#rrggbb`; null = the default. */
+    val color: String?,
     val email: String,
     val uiLang: String,
     val profilePublic: Boolean,

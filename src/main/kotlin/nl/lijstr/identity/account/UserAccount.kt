@@ -16,6 +16,8 @@ data class UserAccount(
     val deactivatedAt: OffsetDateTime?,
     /** new, existing or done. */
     val onboarding: String = "done",
+    /** Avatar colour `#rrggbb`; null = derived. */
+    val color: String? = null,
 ) {
     val active: Boolean get() = deactivatedAt == null
 }

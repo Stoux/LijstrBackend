@@ -209,19 +209,8 @@ class UserRepository(
             lastSeenAt = lastSeenAt,
             deactivatedAt = deactivatedAt,
             onboarding = onboarding,
+            color = color,
         )
-
-    fun finishOnboarding(id: Long) {
-        db
-            .update(APP_USER)
-            .set(APP_USER.ONBOARDING, DONE)
-            .where(APP_USER.ID.eq(id))
-            .execute()
-    }
-
-    private companion object {
-        const val DONE = "done"
-    }
 }
 
 data class NewAccount(
