@@ -24,6 +24,7 @@ class NightService(
     private val views: NightViews,
     private val groups: UserGroupsLookup,
     private val hub: SseHub,
+    private val guard: NightGuard,
 ) {
     /** A new night hosted by you; [groupId] (one of yours, default your first) feeds the deck. */
     @Transactional
@@ -49,7 +50,7 @@ class NightService(
     @Transactional
     fun join(code: String): Night {
         val user = participants.user()
-        val night = open(code)
+        val night = participants.open(code)
         val member = store.join(night.id, user)
         views.publish(night.id)
         return views.view(night, member)
@@ -60,7 +61,8 @@ class NightService(
         code: String,
         name: String,
     ): GuestJoin {
-        val night = open(code)
+        val night = participants.open(code)
+        guard.guestJoin(store.members(night.id).count { it.guestName != null && !it.left })
         val member = store.addGuest(night.id, name.trim())
         views.publish(night.id)
         return GuestJoin(participants.token(night.id, member), views.view(night, member))
@@ -106,9 +108,6 @@ class NightService(
         views.publish(nightId)
         return emitter
     }
-
-    private fun open(code: String): NightRow =
-        participants.night(code).also { if (it.status == NightStatus.DONE) throw ApiException(ErrorCode.CONFLICT) }
 
     private companion object {
         const val TRIES = 20

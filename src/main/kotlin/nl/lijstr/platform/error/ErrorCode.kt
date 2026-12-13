@@ -50,6 +50,9 @@ enum class ErrorCode(
     // Integrations: the server didn't answer or refused the key; the user isn't linked on Seerr.
     CONNECTION_FAILED("connection_failed", HttpStatus.BAD_REQUEST, "Server connection failed"),
     NOT_MAPPED("not_mapped", HttpStatus.BAD_REQUEST, "No linked server account"),
+
+    // Filmavond: the night already has the most guests it takes.
+    MOVIE_NIGHT_FULL("movie_night_full", HttpStatus.CONFLICT, "Movie night is full"),
     ;
 
     val type: URI get() = URI.create("$TYPE_BASE$code")

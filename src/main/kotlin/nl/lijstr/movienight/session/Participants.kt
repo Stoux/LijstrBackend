@@ -7,6 +7,9 @@ import nl.lijstr.platform.error.ApiException
 import nl.lijstr.platform.error.ErrorCode
 import nl.lijstr.platform.security.Signer
 import org.springframework.stereotype.Component
+import java.time.Clock
+import java.time.Duration
+import java.time.OffsetDateTime
 
 /** Someone in a night: a logged-in member or a guest with a signed token. */
 data class Participant(
@@ -26,8 +29,16 @@ class Participants(
     private val store: NightStore,
     private val currentUsers: CurrentUsers,
     private val signer: Signer,
+    private val guard: NightGuard,
+    private val clock: Clock,
 ) {
-    fun night(code: String): NightRow = store.byCode(Codes.normalize(code)) ?: throw ApiException(ErrorCode.NOT_FOUND)
+    fun night(code: String): NightRow {
+        guard.lookup()
+        return store.byCode(Codes.normalize(code)) ?: guard.miss()
+    }
+
+    /** A night that still takes people; a closed one answers like an unknown code. */
+    fun open(code: String): NightRow = night(code).takeIf { it.status != NightStatus.DONE } ?: guard.miss()
 
     fun of(
         code: String,
@@ -65,7 +76,15 @@ class Participants(
         token: String,
     ): MemberRow? {
         val ids = signer.verify(token)?.split('-')?.mapNotNull { it.toLongOrNull() }
-        val memberId = ids?.takeIf { it.size == 2 && it[0] == night.id }?.get(1)
+        val memberId = ids?.takeIf { it.size == 2 && it[0] == night.id && !expired(night) }?.get(1)
         return memberId?.let(store::member)?.takeIf { it.nightId == night.id && it.guestName != null && !it.left }
+    }
+
+    /** Guest tokens work until a day after the night ended. */
+    private fun expired(night: NightRow): Boolean =
+        night.endedAt?.let { OffsetDateTime.now(clock).isAfter(it.plus(GUEST_GRACE)) } ?: false
+
+    private companion object {
+        val GUEST_GRACE: Duration = Duration.ofDays(1)
     }
 }

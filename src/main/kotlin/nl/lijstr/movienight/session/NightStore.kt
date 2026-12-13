@@ -45,6 +45,7 @@ data class NightRow(
     val exhausted: Boolean,
     val chosenTitleId: Long?,
     val logged: Boolean,
+    val endedAt: OffsetDateTime? = null,
 )
 
 data class MemberRow(
@@ -97,6 +98,7 @@ class NightStore(
         db
             .update(MOVIE_NIGHT)
             .set(MOVIE_NIGHT.STATUS, status.code)
+            .set(MOVIE_NIGHT.ENDED_AT, if (status == NightStatus.DONE) now() else null)
             .where(MOVIE_NIGHT.ID.eq(id))
             .execute()
     }
@@ -133,6 +135,7 @@ class NightStore(
             .update(MOVIE_NIGHT)
             .set(MOVIE_NIGHT.CHOSEN_TITLE_ID, titleId)
             .set(MOVIE_NIGHT.STATUS, NightStatus.DONE.code)
+            .set(MOVIE_NIGHT.ENDED_AT, now())
             .where(MOVIE_NIGHT.ID.eq(id))
             .execute()
     }
@@ -224,6 +227,7 @@ class NightStore(
             db
                 .update(MOVIE_NIGHT)
                 .set(MOVIE_NIGHT.STATUS, NightStatus.DONE.code)
+                .set(MOVIE_NIGHT.ENDED_AT, now())
                 .where(MOVIE_NIGHT.ID.`in`(old), MOVIE_NIGHT.STATUS.ne(NightStatus.DONE.code))
                 .execute()
         return mapOf("votes" to votes, "decks" to decks, "guests" to guests, "closed" to closed)
@@ -241,6 +245,7 @@ class NightStore(
             exhausted = r.exhausted == true,
             chosenTitleId = r.chosenTitleId,
             logged = r.logged == true,
+            endedAt = r.endedAt,
         )
 
     private fun member(r: MovieNightMemberRecord) =

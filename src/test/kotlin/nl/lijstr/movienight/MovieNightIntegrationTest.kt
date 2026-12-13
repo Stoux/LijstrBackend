@@ -194,7 +194,7 @@ class MovieNightIntegrationTest : IntegrationTest() {
         val picked = h.post("/api/v1/movie-nights/$code/pick", mapOf("titleId" to films[1]))
         assertEquals("done", picked.body["status"].asString())
         assertEquals(3, g.get("/api/v1/movie-nights/$code").body["votes"][0]["yes"].size())
-        assertEquals(409, g.post("/api/v1/movie-nights/$code/guests", mapOf("name" to "Te Laat")).status)
+        assertEquals(404, g.post("/api/v1/movie-nights/$code/guests", mapOf("name" to "Te Laat")).status)
 
         // Samen gezien: the friend logs it, the host gets "Frits denkt dat je 'm zag". Guests can't.
         assertEquals(401, g.post("/api/v1/movie-nights/$code/log").status)
@@ -249,6 +249,58 @@ class MovieNightIntegrationTest : IntegrationTest() {
         assertEquals(404, h.post("/api/v1/movie-nights", mapOf("groupId" to Long.MAX_VALUE)).status)
         assertEquals("done", h.post("/api/v1/movie-nights/$other/end").body["status"].asString())
         assertEquals(409, h.post("/api/v1/movie-nights/$other/start").status)
+    }
+
+    @Test
+    fun `closed and unknown codes look the same, and guessing is limited per IP`() {
+        val (host, _, _) = scene()
+        val h = loggedIn(host)
+        val open = h.post("/api/v1/movie-nights").body["code"].asString()
+        val closed = h.post("/api/v1/movie-nights").body["code"].asString()
+        h.post("/api/v1/movie-nights/$closed/end")
+        val guest = mapOf("name" to "Kim")
+        val unknown = client("203.0.113.10").post("/api/v1/movie-nights/NOPE-NOPE-NOPE-000/guests", guest)
+        val done = client("203.0.113.11").post("/api/v1/movie-nights/$closed/guests", guest)
+        assertEquals(unknown.status to unknown.body["errorCode"], done.status to done.body["errorCode"])
+        assertEquals(404, done.status)
+
+        val prober = client("203.0.113.12")
+        repeat(20) { assertEquals(404, prober.get("/api/v1/movie-nights/KAAS-KAAS-KAAS-$it").status) }
+        assertEquals(429, prober.get("/api/v1/movie-nights/$open").status)
+        assertEquals(429, prober.post("/api/v1/movie-nights/$open/guests", guest).status)
+
+        val joiner = client("203.0.113.13")
+        repeat(
+            10,
+        ) { assertEquals(201, joiner.post("/api/v1/movie-nights/$open/guests", mapOf("name" to "Gast $it")).status) }
+        assertEquals(429, joiner.post("/api/v1/movie-nights/$open/guests", guest).status)
+    }
+
+    @Test
+    fun `at most 12 guests, and a guest token stops a day after the night`() {
+        val (host, _, _) = scene()
+        val h = loggedIn(host)
+        val code = h.post("/api/v1/movie-nights").body["code"].asString()
+        val guests =
+            List(12) { i ->
+                client("198.51.100.${i + 1}").also {
+                    val joined = it.post("/api/v1/movie-nights/$code/guests", mapOf("name" to "Gast $i"))
+                    assertEquals(201, joined.status)
+                    it.headers["X-Guest-Token"] = joined.body["token"].asString()
+                }
+            }
+        val late = client("198.51.100.99").post("/api/v1/movie-nights/$code/guests", mapOf("name" to "Gast 13"))
+        assertEquals(409 to "movie_night_full", late.status to late.body["errorCode"].asString())
+
+        h.post("/api/v1/movie-nights/$code/end")
+        assertEquals(200, guests[0].get("/api/v1/movie-nights/$code").status)
+        db
+            .update(MOVIE_NIGHT)
+            .set(MOVIE_NIGHT.ENDED_AT, OffsetDateTime.now().minusDays(2))
+            .where(MOVIE_NIGHT.CODE.eq(code))
+            .execute()
+        assertEquals(404, guests[0].get("/api/v1/movie-nights/$code").status)
+        assertEquals(200, h.get("/api/v1/movie-nights/$code").status)
     }
 
     @Test

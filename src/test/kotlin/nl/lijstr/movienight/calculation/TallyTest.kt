@@ -54,9 +54,23 @@ class TallyTest {
     @Test
     fun `codes read out loud and parse leniently`() {
         val code = Codes.random(Random(42))
-        assertTrue(Regex("[A-Z]+-\\d\\d").matches(code), code)
-        assertEquals("KAAS-42", Codes.normalize("kaas 42"))
-        assertEquals("KAAS-07", Codes.normalize("KAAS07"))
-        assertEquals("KAAS", Codes.normalize("kaas"))
+        assertTrue(Regex("[A-Z]+-[A-Z]+-[A-Z]+-\\d{3}").matches(code), code)
+        assertEquals(code, Codes.normalize(code.lowercase().replace('-', ' ')))
+        assertEquals(code, Codes.normalize(code.replace("-", "")))
+        assertEquals("KAAS-DROP-WAFEL-427", Codes.normalize(" kaas_drop  Wafel-427 "))
+        assertEquals("KAAS-DROP-WAFEL-007", Codes.normalize("kaasdropwafel007"))
+        assertEquals("NOPE-00", Codes.normalize("nope 00"))
+        // Codes from before the longer format still parse.
+        assertEquals("KAAS-42", Codes.normalize("kaas42"))
+        assertEquals(1000, List(1000) { Codes.random() }.toSet().size, "random codes don't repeat in a small batch")
+    }
+
+    @Test
+    fun `the word list splits run-together codes one way only`() {
+        val words = Codes.WORDS
+        assertEquals(64, words.toSet().size)
+        assertTrue(words.all { w -> w.all { it in 'A'..'Z' } })
+        val composed = words.filter { w -> words.any { a -> a != w && w.startsWith(a) && w.removePrefix(a) in words } }
+        assertEquals(emptyList(), composed)
     }
 }
