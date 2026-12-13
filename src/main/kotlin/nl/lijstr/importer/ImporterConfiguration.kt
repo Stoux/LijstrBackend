@@ -1,6 +1,9 @@
 package nl.lijstr.importer
 
 import nl.lijstr.catalog.CatalogSync
+import nl.lijstr.catalog.ShowCatalog
+import nl.lijstr.importer.site2014.Site2014Dump
+import nl.lijstr.importer.site2014.Site2014Importer
 import org.jooq.DSLContext
 import org.slf4j.LoggerFactory
 import org.springframework.boot.ApplicationRunner
@@ -28,6 +31,10 @@ data class ImportProperties(
     /** Fetch every movie from TMDB again, also the ones already in the catalog. */
     val refreshCatalog: Boolean = false,
     val parallelism: Int = 16,
+    /** The 2014 PHP site's dump, loaded into its own MySQL database (same user and password). */
+    val site2014Url: String = "jdbc:mysql://127.0.0.1:3306/lijstr2014",
+    /** 2014 table prefix (the person) to Lijstr user id; people not in here are skipped. */
+    val site2014People: Map<String, Long> = emptyMap(),
 )
 
 /**
@@ -44,7 +51,7 @@ class ImporterConfiguration {
         sync: CatalogSync,
         dsl: DSLContext,
     ): LegacyImporter {
-        val properties = Binder.get(environment).bindOrCreate("lijstr.import", ImportProperties::class.java)
+        val properties = properties(environment)
         val mapper = jacksonObjectMapper()
         return LegacyImporter(
             dump = { LegacyDump(properties.mysqlUrl, properties.mysqlUser, properties.mysqlPassword).read() },
@@ -55,15 +62,50 @@ class ImporterConfiguration {
         )
     }
 
+    @Bean
+    fun site2014Importer(
+        environment: Environment,
+        sync: CatalogSync,
+        shows: ShowCatalog,
+        dsl: DSLContext,
+    ): Site2014Importer {
+        val p = properties(environment)
+        return Site2014Importer(
+            dump = { Site2014Dump(p.site2014Url, p.mysqlUser, p.mysqlPassword).read() },
+            sync = sync,
+            shows = shows,
+            dsl = dsl,
+            people = p.site2014People,
+            reportDir = p.reportDir,
+        )
+    }
+
+    /** `lijstr.import.run2014=true`: the 2014 series on top of an imported database, then exit. */
+    @Bean
+    @ConditionalOnBooleanProperty("lijstr.import.run2014")
+    fun site2014Runner(
+        importer: Site2014Importer,
+        context: ApplicationContext,
+    ) = ApplicationRunner { exitWith(context) { importer.run().clean } }
+
     /** `lijstr.import.run=true`: import, then exit (non-zero when the report isn't clean). */
     @Bean
     @ConditionalOnBooleanProperty("lijstr.import.run")
     fun importRunner(
         importer: LegacyImporter,
         context: ApplicationContext,
-    ) = ApplicationRunner {
+    ) = ApplicationRunner { exitWith(context) { importer.run().clean } }
+
+    private fun properties(environment: Environment): ImportProperties =
+        Binder.get(environment).bindOrCreate("lijstr.import", ImportProperties::class.java)
+
+    /** Runs [run], then exits: 0 when its report is clean. */
+    private fun exitWith(
+        context: ApplicationContext,
+        run: () -> Boolean,
+    ): Nothing {
         val clean =
-            runCatching { importer.run().clean }
+            runCatching(run)
                 .onFailure { log.error("Import failed", it) }
                 .getOrDefault(false)
         exitProcess(SpringApplication.exit(context, { if (clean) 0 else 1 }))
