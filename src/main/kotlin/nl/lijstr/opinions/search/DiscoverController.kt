@@ -5,6 +5,7 @@ import io.swagger.v3.oas.annotations.Parameter
 import io.swagger.v3.oas.annotations.tags.Tag
 import nl.lijstr.catalog.Catalog
 import nl.lijstr.catalog.FilmMeta
+import nl.lijstr.catalog.ProviderArrivals
 import nl.lijstr.catalog.Shelf
 import nl.lijstr.catalog.TitleKind
 import nl.lijstr.groups.GroupLists
@@ -38,6 +39,7 @@ class DiscoverController(
     private val groupLists: GroupLists,
     private val opinions: GroupOpinionReads,
     private val marks: HitMarks,
+    private val arrivals: ProviderArrivals,
     private val clock: Clock,
 ) {
     @GetMapping("/discover/films")
@@ -63,8 +65,18 @@ class DiscoverController(
         shelf: String,
     ): List<TitleHit> {
         val viewer = currentUsers.require().id
-        if (shelf.equals(EXPECTED, ignoreCase = true)) return expected(viewer, kind)
-        if (shelf.equals(NEW_ON_PROVIDERS, ignoreCase = true)) return newOnProviders(viewer, kind)
+        return when (shelf.lowercase()) {
+            EXPECTED -> expected(viewer, kind)
+            NEW_ON_PROVIDERS -> newOnProviders(viewer, kind)
+            else -> tmdbShelf(viewer, kind, shelf)
+        }
+    }
+
+    private fun tmdbShelf(
+        viewer: Long,
+        kind: TitleKind,
+        shelf: String,
+    ): List<TitleHit> {
         val which =
             Shelf.entries.firstOrNull { it.name.equals(shelf, ignoreCase = true) }
                 ?: throw ApiException(ErrorCode.BAD_REQUEST, "Unknown shelf", "bad_shelf")
@@ -93,8 +105,8 @@ class DiscoverController(
         val meta = unseen(viewer, kind)
         val since = OffsetDateTime.now(clock).minus(NEW_WINDOW)
         val hits =
-            catalog
-                .providerArrivals(meta.keys, since)
+            arrivals
+                .since(meta.keys, since)
                 .entries
                 .sortedByDescending { it.value.at }
                 .take(SHELF_SIZE)

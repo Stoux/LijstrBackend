@@ -83,15 +83,18 @@ interface Catalog {
     /** Season, number and name of these episodes; unknown ids are left out. */
     fun episodeRefs(ids: Collection<Long>): Map<Long, EpisodeRef>
 
-    /** Of [ids]: the latest NL streaming provider (flatrate or free) each showed up on after [since]. */
-    fun providerArrivals(
-        ids: Collection<Long>,
-        since: OffsetDateTime,
-    ): Map<Long, ProviderArrival>
-
     companion object {
         const val DEFAULT_LIMIT = 20
     }
+}
+
+/** When titles showed up on NL providers, for "Nieuw op NL-diensten". */
+interface ProviderArrivals {
+    /** Of [ids]: the latest NL streaming provider (flatrate or free) each showed up on after [since]. */
+    fun since(
+        ids: Collection<Long>,
+        since: OffsetDateTime,
+    ): Map<Long, ProviderArrival>
 }
 
 /** Published after a sync or job changed catalog data of these titles (lists cache on it). */

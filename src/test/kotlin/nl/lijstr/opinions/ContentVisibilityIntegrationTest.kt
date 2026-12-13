@@ -44,7 +44,8 @@ class ContentVisibilityIntegrationTest : IntegrationTest() {
         assertEquals("members", kimOnPage["visibility"].asString())
         val audited =
             db.fetchValue(
-                "select count(*) from audit_log where action like '%.visibility' and target_id in ($ratingId, $commentId)",
+                "select count(*) from audit_log where action like '%.visibility' " +
+                    "and target_id in ($ratingId, $commentId)",
             )
         assertEquals(1, (audited as Number).toInt(), "only the admin's change is logged")
     }

@@ -29,6 +29,7 @@ import nl.lijstr.opinions.title.Totals
 import nl.lijstr.platform.error.ApiException
 import nl.lijstr.platform.error.ErrorCode
 import nl.lijstr.platform.jooq.Tables.COMMENT
+import nl.lijstr.platform.jooq.tables.records.RatingRecord
 import nl.lijstr.watching.calculation.Progress
 import org.jooq.DSLContext
 import org.jooq.impl.DSL
@@ -282,19 +283,7 @@ class ShowPages(
                 val seasonReviews =
                     score.seasonRatings.toSortedMap().map { (n, r) ->
                         val thread = threads[u to seasonNumbers.entries.firstOrNull { it.value == n }?.key]
-                        val review = r.review?.takeIf { readable(r.visibility) }
-                        PersonSeason(
-                            n,
-                            r.score?.toDouble(),
-                            review,
-                            r.reviewSpoiler,
-                            r.createdAt,
-                            thread?.first ?: 0,
-                            r.id,
-                            r.editedAt,
-                            reactions[r.id].orEmpty(),
-                            r.visibility,
-                        )
+                        r.personSeason(n, thread?.first ?: 0, reactions[r.id].orEmpty(), readable(r.visibility))
                     }
                 ShowPerson(
                     user = refs[u] ?: return@mapNotNull null,
@@ -320,6 +309,25 @@ class ShowPages(
                 }, { -(it.s ?: 0.0) }, { -it.progress.seen }, { it.user.displayName.lowercase() }),
             )
     }
+
+    /** A season rating on Meningen; the review only when the viewer may read it. */
+    private fun RatingRecord.personSeason(
+        n: Int,
+        replies: Int,
+        reactions: List<Reaction>,
+        readable: Boolean,
+    ) = PersonSeason(
+        n,
+        score?.toDouble(),
+        review?.takeIf { readable },
+        reviewSpoiler,
+        createdAt,
+        replies,
+        id,
+        editedAt,
+        reactions,
+        visibility,
+    )
 
     private fun threads(
         titleId: Long,
