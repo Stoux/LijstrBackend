@@ -84,6 +84,8 @@ data class ShowPerson(
     val ratingId: Long? = null,
     val editedAt: OffsetDateTime? = null,
     val reactions: List<Reaction> = emptyList(),
+    /** `public` / `members`, for the admin's switch. */
+    val visibility: String? = null,
 )
 
 @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -97,6 +99,7 @@ data class PersonSeason(
     val ratingId: Long,
     val editedAt: OffsetDateTime?,
     val reactions: List<Reaction>,
+    val visibility: String? = null,
 )
 
 @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -287,6 +290,7 @@ class ShowPages(
                             r.id,
                             r.editedAt,
                             reactions[r.id].orEmpty(),
+                            r.visibility,
                         )
                     }
                 ShowPerson(
@@ -305,6 +309,7 @@ class ShowPages(
                     ratingId = rating?.id,
                     editedAt = rating?.editedAt,
                     reactions = rating?.let { reactions[it.id] }.orEmpty(),
+                    visibility = rating?.visibility,
                 )
             }.sortedWith(
                 compareBy({

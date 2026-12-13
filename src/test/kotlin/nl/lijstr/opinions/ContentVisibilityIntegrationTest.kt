@@ -1,5 +1,6 @@
 package nl.lijstr.opinions
 
+import nl.lijstr.identity.Permission
 import nl.lijstr.support.IntegrationTest
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
@@ -42,11 +43,46 @@ class ContentVisibilityIntegrationTest : IntegrationTest() {
                 .first { it["user"]["id"].asLong() == kim.id }
         assertEquals("members", kimOnPage["visibility"].asString())
         val audited =
+            db.fetchValue(
+                "select count(*) from audit_log where action like '%.visibility' and target_id in ($ratingId, $commentId)",
+            )
+        assertEquals(1, (audited as Number).toInt(), "only the admin's change is logged")
+    }
+
+    @Test
+    fun `an admin makes a season review members-only, the show page says so`() {
+        val adminUser = fixtures.admin()
+        val kim = fixtures.user(permissions = setOf(Permission.MOVIES, Permission.SHOWS))
+        val (groupId, slug) = fixtures.group(members = arrayOf(adminUser, kim))
+        val show = fixtures.show("Zichtserie", listOf(2), 0, 0, "ended", groupId)
+        val api = loggedIn(kim)
+        api.post(
+            "/api/v1/shows/${show.id}/log",
+            mapOf(
+                "mode" to "new",
+                "rating" to mapOf("s" to 7.0, "review" to "Serie"),
+            ),
+        )
+        api.post(
+            "/api/v1/shows/${show.id}/log",
+            mapOf("season" to 1, "mode" to "new", "rating" to mapOf("s" to 8.0, "review" to "Seizoen")),
+        )
+        val admin = loggedIn(adminUser)
+
+        fun kimOnPage() =
             admin
-                .get("/api/v1/admin/audit")
-                .body["entries"]
+                .get("/api/v1/shows/${show.id}?group=$slug")
+                .body["people"]
                 .values()
-                .map { it["action"].asString() }
-        assertEquals(1, audited.count { it.endsWith(".visibility") }, "only the admin's change is logged")
+                .first { it["user"]["id"].asLong() == kim.id }
+        val seasonRating = kimOnPage()["seasons"].values().first()["ratingId"].asLong()
+
+        assertEquals(
+            204,
+            admin.put("/api/v1/ratings/$seasonRating/visibility", mapOf("visibility" to "members")).status,
+        )
+        val after = kimOnPage()
+        assertEquals("public", after["visibility"].asString())
+        assertEquals("members", after["seasons"].values().first()["visibility"].asString())
     }
 }
