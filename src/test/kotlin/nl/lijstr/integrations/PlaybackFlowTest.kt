@@ -180,6 +180,11 @@ class PlaybackFlowTest : IntegrationsTestBase() {
         assertEquals(0, db.fetchCount(SEEN_SUGGESTION, SEEN_SUGGESTION.USER_ID.eq(mateUser.id)))
         // Not JSON at all: logged, still a 204 so the plugin doesn't retry.
         assertEquals(204, hook(token, "nope").status)
+        // An unknown token is a 404 whatever the body; a known one takes at most 1 MB of JSON.
+        val huge = "x".repeat(1024 * 1024 + 1)
+        assertEquals(404, hook("not-a-token", huge).status)
+        val tooBig = hook(token, huge)
+        assertEquals(413 to "payload_too_large", tooBig.status to tooBig.body["errorCode"].asString())
 
         hook(token, payload("jellyfin-playback-stop-movie") { put("Provider_tmdb", tmdb.toString()) })
         val mate = loggedIn(mateUser)

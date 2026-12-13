@@ -25,16 +25,21 @@ class WebhookController(
         @PathVariable token: String,
         request: HttpServletRequest,
     ) {
-        val multipart = request.contentType?.startsWith("multipart/") == true
-        val payload =
-            if (multipart) {
-                request
-                    .getParameter(
-                        "payload",
-                    ).orEmpty()
-            } else {
-                request.inputStream.readAllBytes().decodeToString()
-            }
-        if (!webhooks.receive(token, payload)) throw ApiException(ErrorCode.NOT_FOUND)
+        // The token first: an unknown one never gets its body read.
+        val connection = webhooks.connection(token) ?: throw ApiException(ErrorCode.NOT_FOUND)
+        webhooks.receive(connection, payload(request))
+    }
+
+    /** Plex's multipart (with a thumbnail) is held to the app's 4 MB request limit, JSON to [MAX_JSON]. */
+    private fun payload(request: HttpServletRequest): String {
+        if (request.contentType?.startsWith("multipart/") == true) return request.getParameter("payload").orEmpty()
+        if (request.contentLengthLong > MAX_JSON) throw ApiException(ErrorCode.PAYLOAD_TOO_LARGE)
+        val bytes = request.inputStream.readNBytes(MAX_JSON + 1)
+        if (bytes.size > MAX_JSON) throw ApiException(ErrorCode.PAYLOAD_TOO_LARGE)
+        return bytes.decodeToString()
+    }
+
+    private companion object {
+        const val MAX_JSON = 1024 * 1024
     }
 }

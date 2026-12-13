@@ -9,6 +9,8 @@ spring:
     multipart:
       max-file-size: 3MB
       max-request-size: 4MB
+      # Parsed when a controller reads a part, so a webhook checks its token before the body.
+      resolve-lazily: true
   datasource:
     url: ${LIJSTR_DB_URL:}
     username: ${LIJSTR_DB_USER:}

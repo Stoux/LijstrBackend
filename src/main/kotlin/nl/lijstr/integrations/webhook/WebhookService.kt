@@ -32,12 +32,13 @@ class WebhookService(
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
-    /** False for an unknown token. */
+    /** The connection a webhook URL's token belongs to; null for an unknown one. */
+    fun connection(token: String): Connection? = connections.byWebhookToken(WebhookTokens.hash(token))
+
     fun receive(
-        token: String,
+        connection: Connection,
         payload: String,
-    ): Boolean {
-        val connection = connections.byWebhookToken(WebhookTokens.hash(token)) ?: return false
+    ) {
         connections.markEvent(connection.id)
         val json = runCatching { ServerHttp.MAPPER.readTree(payload) }.getOrNull()
         if (json == null || !json.isObject) {
@@ -45,7 +46,6 @@ class WebhookService(
         } else {
             process(connection, json, payload)
         }
-        return true
     }
 
     private fun process(
