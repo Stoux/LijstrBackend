@@ -22,6 +22,9 @@ enum class ErrorCode(
     UNAUTHENTICATED("unauthenticated", HttpStatus.UNAUTHORIZED, "Not logged in"),
     FORBIDDEN("forbidden", HttpStatus.FORBIDDEN, "Forbidden"),
     NOT_FOUND("not_found", HttpStatus.NOT_FOUND, "Not found"),
+
+    /** A duplicate merged into another title; `redirect` is the one that lives on. */
+    TITLE_MERGED("title_merged", HttpStatus.GONE, "Title merged"),
     METHOD_NOT_ALLOWED("method_not_allowed", HttpStatus.METHOD_NOT_ALLOWED, "Method not allowed"),
     CONFLICT("conflict", HttpStatus.CONFLICT, "Conflict"),
     NOT_ACCEPTABLE("not_acceptable", HttpStatus.NOT_ACCEPTABLE, "Not acceptable"),

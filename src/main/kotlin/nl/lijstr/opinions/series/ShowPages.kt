@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonInclude
 import nl.lijstr.catalog.Catalog
 import nl.lijstr.catalog.Lang
 import nl.lijstr.catalog.NetworkRef
+import nl.lijstr.catalog.TitleMerges
 import nl.lijstr.groups.GroupLists
 import nl.lijstr.groups.permission.ContentKind
 import nl.lijstr.groups.permission.ViewedGroup
@@ -19,6 +20,7 @@ import nl.lijstr.opinions.calculation.SeasonScores
 import nl.lijstr.opinions.comment.Feedback
 import nl.lijstr.opinions.comment.FeedbackTarget
 import nl.lijstr.opinions.langFor
+import nl.lijstr.opinions.requireLive
 import nl.lijstr.opinions.title.ListEntry
 import nl.lijstr.opinions.title.TitleMeta
 import nl.lijstr.opinions.title.Totals
@@ -127,12 +129,14 @@ class ShowPages(
     private val groups: UserGroupsLookup,
     private val users: UserDirectory,
     private val feedback: Feedback,
+    private val merges: TitleMerges,
 ) {
     fun show(
         viewer: Long?,
         titleId: Long,
         slug: String?,
     ): ShowDetail {
+        merges.requireLive(titleId)
         val detail =
             catalog.detail(titleId, users.langFor(viewer))?.takeIf { it.card.kind.db == "show" }
                 ?: throw ApiException(ErrorCode.NOT_FOUND)

@@ -18,6 +18,9 @@ class ApiProblemDetail(
     @get:JsonInclude(JsonInclude.Include.NON_NULL)
     @get:Schema(description = "Refines errorCode, e.g. invite_invalid: unknown, used, revoked, expired")
     val reason: String? = null,
+    @get:JsonInclude(JsonInclude.Include.NON_NULL)
+    @get:Schema(description = "Only present when errorCode is title_merged: the title id to go to instead")
+    val redirect: Long? = null,
 ) : ProblemDetail(status.value()) {
     init {
         type = errorCode.type

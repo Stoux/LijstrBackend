@@ -2,6 +2,7 @@ package nl.lijstr.opinions.title
 
 import com.fasterxml.jackson.annotation.JsonInclude
 import nl.lijstr.catalog.Catalog
+import nl.lijstr.catalog.TitleMerges
 import nl.lijstr.groups.GroupLists
 import nl.lijstr.groups.permission.ContentKind
 import nl.lijstr.groups.permission.ViewedGroup
@@ -18,6 +19,7 @@ import nl.lijstr.opinions.calculation.Scores
 import nl.lijstr.opinions.comment.Feedback
 import nl.lijstr.opinions.comment.FeedbackTarget
 import nl.lijstr.opinions.langFor
+import nl.lijstr.opinions.requireLive
 import nl.lijstr.opinions.write.MyTitle
 import nl.lijstr.opinions.write.MyTitles
 import nl.lijstr.opinions.write.RatingVersion
@@ -91,6 +93,7 @@ class TitleDetails(
     private val users: UserDirectory,
     private val myTitles: MyTitles,
     private val feedback: Feedback,
+    private val merges: TitleMerges,
     private val userLists: Lists,
 ) {
     fun of(
@@ -98,6 +101,7 @@ class TitleDetails(
         titleId: Long,
         slug: String?,
     ): TitleDetail {
+        merges.requireLive(titleId)
         val meta =
             catalog.detail(titleId, users.langFor(viewer))?.let(TitleMeta::of)
                 ?: throw ApiException(ErrorCode.NOT_FOUND)
