@@ -73,6 +73,10 @@ class PlaybackFlowTest : IntegrationsTestBase() {
         assertEquals(1, inbox.body.size(), inbox.toString())
         val suggestion = inbox.body[0]
         assertEquals(titleId, suggestion["title"]["id"].asLong())
+        assertEquals(
+            listOf(PlaybackSuggested(mateUser.id, suggestion["id"].asLong(), titleId, emptyList())),
+            events.stream(PlaybackSuggested::class.java).filter { it.userId == mateUser.id }.toList(),
+        )
         assertEquals("Thuisserver", suggestion["connectionName"].asString())
         // Not yours to confirm.
         assertEquals(
@@ -130,6 +134,16 @@ class PlaybackFlowTest : IntegrationsTestBase() {
         assertEquals(showId, inbox[0]["title"]["id"].asLong())
         assertEquals(listOf(1, 2), inbox[0]["episodes"].values().map { it["number"].asInt() })
         assertEquals(2, inbox[0]["playedAt"].size())
+        // One event, for the first episode; the second joined the open suggestion.
+        assertEquals(
+            listOf(listOf(episodes[0])),
+            events
+                .stream(
+                    PlaybackSuggested::class.java,
+                ).filter { it.userId == mateUser.id }
+                .map { it.episodeIds }
+                .toList(),
+        )
 
         val confirmed =
             mate.post(
@@ -192,6 +206,7 @@ class PlaybackFlowTest : IntegrationsTestBase() {
         hook(token, payload("jellyfin-playback-stop-movie") { put("Provider_tmdb", tmdb.toString()) })
         assertEquals(1, db.fetchCount(WATCH, WATCH.USER_ID.eq(mateUser.id).and(WATCH.TITLE_ID.eq(titleId))))
         assertEquals(0, loggedIn(mateUser).get("/api/v1/me/suggestions").body.size())
+        assertEquals(0, events.stream(PlaybackSuggested::class.java).filter { it.userId == mateUser.id }.count())
     }
 
     @Test
