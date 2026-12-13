@@ -2,6 +2,9 @@
 # (+ acme-companion for Let's Encrypt). See RUNBOOK.md. Values come from `.env` next to this file
 # (copy `.env.prod.example`); `docker compose -f compose.prod.yaml config` checks it.
 #
+# Both images are built here from the checkouts (deploy.sh pulls them first): the backend from
+# this repo, the web app from the frontend repo next to it (LIJSTR_WEB_CONTEXT).
+#
 # Networks: `web` is the only service on the proxy's network. The backend talks to the web container
 # and the internet (TMDB, Postmark, media servers) on `app`, and to Postgres on `data`, which has no
 # way out at all.
@@ -34,8 +37,12 @@ services:
     logging: *logging
 
   backend:
-    image: ghcr.io/stoux/lijstr-backend:${LIJSTR_BACKEND_TAG:-v3}
+    build: ..
     restart: unless-stopped
+    # SENTRY_RELEASE (the deployed commit), written by deploy.sh.
+    env_file:
+      - path: release.env
+        required: false
     environment:
       LIJSTR_DB_URL: jdbc:postgresql://db:5432/lijstr
       LIJSTR_DB_USER: ${LIJSTR_DB_USER}
@@ -43,7 +50,6 @@ services:
       LIJSTR_APP_KEY: ${LIJSTR_APP_KEY:?set LIJSTR_APP_KEY}
       LIJSTR_PUBLIC_URL: https://${LIJSTR_HOST:?set LIJSTR_HOST}
       SENTRY_DSN: ${SENTRY_DSN:-}
-      SENTRY_RELEASE: ${LIJSTR_BACKEND_TAG:-v3}
       POSTMARK_TOKEN: ${POSTMARK_TOKEN:-}
       LIJSTR_MAIL_FROM: ${LIJSTR_MAIL_FROM:-Lijstr <noreply@lijstr.nl>}
       TMDB_API_KEY: ${TMDB_API_KEY:-}
@@ -63,7 +69,12 @@ services:
     logging: *logging
 
   web:
-    image: ghcr.io/stoux/lijstr-web:${LIJSTR_WEB_TAG:-v3}
+    build:
+      context: ${LIJSTR_WEB_CONTEXT:-../../lijstr-frontend}
+      args:
+        # Baked into the Angular build; empty = Sentry off, VAPID key asked from the backend.
+        LIJSTR_SENTRY_DSN_WEB: ${LIJSTR_SENTRY_DSN_WEB:-}
+        LIJSTR_VAPID_PUBLIC: ${VAPID_PUBLIC_KEY:-}
     restart: unless-stopped
     environment:
       LIJSTR_API_UPSTREAM: backend:8090

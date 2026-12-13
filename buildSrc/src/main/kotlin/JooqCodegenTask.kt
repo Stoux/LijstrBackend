@@ -5,6 +5,7 @@ import org.gradle.api.provider.Property
 import org.gradle.api.tasks.CacheableTask
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputDirectory
+import org.gradle.api.tasks.Optional
 import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
@@ -23,7 +24,9 @@ import org.testcontainers.utility.DockerImageName
 
 /**
  * Migrates a throwaway Testcontainers Postgres with the Flyway scripts and generates jOOQ code
- * from the result, so the generated code always matches the real migrated schema.
+ * from the result, so the generated code always matches the real migrated schema. With
+ * [jdbcUrl] (`-PjooqJdbcUrl`) it uses that empty database instead: the Docker image build runs
+ * its own Postgres, so building needs no Docker socket.
  */
 @CacheableTask
 abstract class JooqCodegenTask : DefaultTask() {
@@ -33,6 +36,10 @@ abstract class JooqCodegenTask : DefaultTask() {
 
     @get:Input
     abstract val postgresImage: Property<String>
+
+    @get:Input
+    @get:Optional
+    abstract val jdbcUrl: Property<String>
 
     @get:Input
     abstract val packageName: Property<String>
@@ -51,28 +58,39 @@ abstract class JooqCodegenTask : DefaultTask() {
         val previousLoader = thread.contextClassLoader
         thread.contextClassLoader = javaClass.classLoader
         try {
-            PostgreSQLContainer(DockerImageName.parse(postgresImage.get())).use { db ->
-                db.start()
-                Flyway.configure(javaClass.classLoader)
-                    .dataSource(db.jdbcUrl, db.username, db.password)
-                    .locations("filesystem:${migrations.get().asFile.absolutePath}")
-                    .load()
-                    .migrate()
-                GenerationTool.generate(configuration(db, output.absolutePath))
+            val url = jdbcUrl.orNull
+            if (url != null) {
+                generate(Db(url, "postgres", ""), output.absolutePath)
+            } else {
+                PostgreSQLContainer(DockerImageName.parse(postgresImage.get())).use { db ->
+                    db.start()
+                    generate(Db(db.jdbcUrl, db.username, db.password), output.absolutePath)
+                }
             }
         } finally {
             thread.contextClassLoader = previousLoader
         }
     }
 
-    private fun configuration(db: PostgreSQLContainer, directory: String): Configuration =
+    private data class Db(val url: String, val user: String, val password: String)
+
+    private fun generate(db: Db, directory: String) {
+        Flyway.configure(javaClass.classLoader)
+            .dataSource(db.url, db.user, db.password)
+            .locations("filesystem:${migrations.get().asFile.absolutePath}")
+            .load()
+            .migrate()
+        GenerationTool.generate(configuration(db, directory))
+    }
+
+    private fun configuration(db: Db, directory: String): Configuration =
         Configuration()
             .withLogging(Logging.WARN)
             .withJdbc(
                 Jdbc()
                     .withDriver("org.postgresql.Driver")
-                    .withUrl(db.jdbcUrl)
-                    .withUser(db.username)
+                    .withUrl(db.url)
+                    .withUser(db.user)
                     .withPassword(db.password),
             ).withGenerator(
                 Generator()

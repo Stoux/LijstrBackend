@@ -14,8 +14,9 @@ Frontend: LijstrFrontend (Angular), same origin via `/api`.
 | One test class                                                    | `./gradlew test --tests 'nl.lijstr.SomeTest'`            |
 | Write `build/openapi.json` (frontend runs `pnpm api:sync`)        | `./gradlew openApi`                                      |
 | Regenerate jOOQ from the migrations (also runs on compile)        | `./gradlew generateJooq`                                 |
-| Image                                                             | `./gradlew bootJar && docker build .`                    |
-| Full stack (needs `.env`, web on http://127.0.0.1:8088)           | `./gradlew bootJar && docker compose up --build`         |
+| Image (builds from source, own Postgres for codegen)              | `docker build .`                                         |
+| Full stack (needs `.env`, web on http://127.0.0.1:8088)           | `docker compose up --build`                              |
+| Deploy (on the VPS, see `deploy/RUNBOOK.md`)                      | `deploy/deploy.sh`                                       |
 
 Docker must run: jOOQ codegen and tests use Testcontainers Postgres 18. Gradle itself runs on
 Java 25 (`gradle/gradle-daemon-jvm.properties`), provisioned automatically.

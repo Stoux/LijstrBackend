@@ -1,4 +1,4 @@
-# Full stack to check the images run: `./gradlew bootJar && docker compose up --build`.
+# Full stack to check the images run: `docker compose up --build` (both images build from source).
 # Needs a .env (see .env.example) with at least LIJSTR_DB_PASSWORD. The app ends up on http://127.0.0.1:8088.
 name: lijstr
 

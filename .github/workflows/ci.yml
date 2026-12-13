@@ -6,9 +6,8 @@ on:
   pull_request:
   workflow_dispatch:
 
-# v3 runs never cancel each other (one may be deploying); the deploy job queues on its own.
 concurrency:
-  group: ${{ github.ref == 'refs/heads/v3' && format('ci-v3-{0}', github.sha) || format('ci-{0}', github.ref) }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -17,9 +16,6 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
     steps:
       - uses: actions/checkout@v7
 
@@ -62,36 +58,15 @@ jobs:
             build/reports/detekt/
           if-no-files-found: ignore
 
-      - name: Build jar
-        if: github.event_name == 'push' && github.ref == 'refs/heads/v3'
-        run: ./gradlew bootJar
-
+  # The VPS builds the image itself (deploy/deploy.sh); this proves that build works. Nothing is pushed.
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4
-        if: github.event_name == 'push' && github.ref == 'refs/heads/v3'
-
-      - uses: docker/login-action@v4
-        if: github.event_name == 'push' && github.ref == 'refs/heads/v3'
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Build and push image
-        if: github.event_name == 'push' && github.ref == 'refs/heads/v3'
-        uses: docker/build-push-action@v7
+      - uses: docker/build-push-action@v7
         with:
           context: .
-          push: true
-          tags: |
-            ghcr.io/stoux/lijstr-backend:v3
-            ghcr.io/stoux/lijstr-backend:${{ github.sha }}
-
-  # Waits for approval on the `production` environment, so v3 only goes live when Leon says so.
-  # Off until the repo variable DEPLOY_ENABLED is "true" (set once the VPS and secrets exist).
-  deploy:
-    needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/v3' && vars.DEPLOY_ENABLED == 'true'
-    uses: ./.github/workflows/deploy.yml
-    with:
-      tag: ${{ github.sha }}
-    secrets: inherit
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

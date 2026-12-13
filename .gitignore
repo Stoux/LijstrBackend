@@ -20,6 +20,9 @@ hs_err_pid*.log
 # Local config and secrets
 .env
 *.local.yaml
+# Written by deploy/deploy.sh on the server
+/deploy/release.env
+/deploy/.deploy.lock
 
 # Local DB dumps
 /lijstr.sql

@@ -1,2 +1,13 @@
+# Only what the build stage copies; never local build output or secrets.
 *
-!build/libs/*.jar
+!gradlew
+!settings.gradle.kts
+!build.gradle.kts
+!gradle.properties
+!gradle/
+!buildSrc/
+!config/
+!src/
+buildSrc/build/
+buildSrc/.gradle/
+buildSrc/.kotlin/

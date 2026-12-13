@@ -90,6 +90,8 @@ val generateJooq =
         group = "build"
         migrations = layout.projectDirectory.dir("src/main/resources/db/migration")
         postgresImage = postgresImageName
+        // The Docker build passes its own empty Postgres instead of Testcontainers.
+        jdbcUrl = providers.gradleProperty("jooqJdbcUrl")
         packageName = jooqPackage
         outputDirectory = jooqOutput
     }
