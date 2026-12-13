@@ -117,7 +117,8 @@ class ImportStore(
                 .insertInto(USER_GROUP)
                 .set(USER_GROUP.NAME, LEGACY_GROUP_NAME)
                 .set(USER_GROUP.SLUG, LEGACY_GROUP_SLUG)
-                .set(USER_GROUP.PUBLIC, false)
+                // The old site served every GET without a login.
+                .set(USER_GROUP.PUBLIC, true)
                 .set(USER_GROUP.MOVIES_ENABLED, true)
                 .set(USER_GROUP.SHOWS_ENABLED, true)
                 .returning(USER_GROUP.ID)

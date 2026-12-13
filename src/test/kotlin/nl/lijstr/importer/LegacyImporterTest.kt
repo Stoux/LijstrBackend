@@ -145,7 +145,7 @@ class LegacyImporterTest(
     fun `maps the legacy group, opinions and lists`() {
         val group = dsl.selectFrom(USER_GROUP).fetchSingle()
         assertEquals("De Lijstr OG" to "de-lijstr-og", group.name to group.slug)
-        assertEquals(false, group.public)
+        assertEquals(true, group.public)
         assertEquals(
             setOf(10L, 11L, 12L),
             dsl.select(GROUP_TITLE.TITLE_ID).from(GROUP_TITLE).fetchSet(GROUP_TITLE.TITLE_ID),

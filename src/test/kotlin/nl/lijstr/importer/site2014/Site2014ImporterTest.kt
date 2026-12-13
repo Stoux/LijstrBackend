@@ -13,11 +13,14 @@ import nl.lijstr.catalog.external.tmdb.TmdbGenre
 import nl.lijstr.catalog.external.tmdb.TmdbListItem
 import nl.lijstr.catalog.external.tmdb.TmdbShow
 import nl.lijstr.importer.IMPORT_PROFILE
+import nl.lijstr.importer.ImportStore
+import nl.lijstr.platform.jooq.Tables.GROUP_TITLE
 import nl.lijstr.platform.jooq.Tables.RATING
 import nl.lijstr.platform.jooq.Tables.SCORE_HINT
 import nl.lijstr.platform.jooq.Tables.SEASON
 import nl.lijstr.platform.jooq.Tables.SEASON_STATE
 import nl.lijstr.platform.jooq.Tables.TITLE_STATE
+import nl.lijstr.platform.jooq.Tables.USER_GROUP
 import nl.lijstr.support.Fixtures
 import org.jooq.DSLContext
 import org.junit.jupiter.api.Test
@@ -50,6 +53,7 @@ class Site2014ImporterTest(
         val bram: Long,
         val one: Long,
         val two: Long,
+        val group: Long,
     )
 
     @Test
@@ -72,8 +76,18 @@ class Site2014ImporterTest(
                 "reviews written" to 1,
                 "reviews kept (already rated)" to 1,
                 "hints written" to 2,
+                "shows put on the group list" to 2,
             )
         assertEquals(expected, expected.mapValues { report.counts[it.key] })
+        // Listed by whoever had the earliest 2014 line on it.
+        assertEquals(
+            setOf(scene.one to scene.anna, scene.two to scene.anna),
+            dsl
+                .select(GROUP_TITLE.TITLE_ID, GROUP_TITLE.ADDED_BY)
+                .from(GROUP_TITLE)
+                .where(GROUP_TITLE.GROUP_ID.eq(scene.group))
+                .fetchSet { it.value1() to it.value2() },
+        )
         anna(scene)
         // Bram: his own season state and rating stay; NNI left no trace.
         assertEquals(listOf("some"), states(scene.bram, scene.one))
@@ -86,7 +100,13 @@ class Site2014ImporterTest(
         )
 
         val again = scene.importer.run().counts
-        listOf("answers written", "season states written", "reviews written", "hints written").forEach {
+        listOf(
+            "answers written",
+            "season states written",
+            "reviews written",
+            "hints written",
+            "shows put on the group list",
+        ).forEach {
             assertEquals(0, again[it], it)
         }
     }
@@ -157,7 +177,14 @@ class Site2014ImporterTest(
             .set(TITLE_STATE.TITLE_ID, one)
             .set(TITLE_STATE.WANT_TO_SEE, true)
             .execute()
-        return Scene(importer, anna.id, bram.id, one, two)
+        dsl
+            .insertInto(USER_GROUP)
+            .set(USER_GROUP.NAME, ImportStore.LEGACY_GROUP_NAME)
+            .set(USER_GROUP.SLUG, ImportStore.LEGACY_GROUP_SLUG)
+            .onConflictDoNothing()
+            .execute()
+        val group = dsl.fetchValue(USER_GROUP.ID, USER_GROUP.SLUG.eq(ImportStore.LEGACY_GROUP_SLUG))!!
+        return Scene(importer, anna.id, bram.id, one, two, group)
     }
 
     private fun season(

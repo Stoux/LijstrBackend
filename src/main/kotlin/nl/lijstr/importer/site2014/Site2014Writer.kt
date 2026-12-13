@@ -1,5 +1,6 @@
 package nl.lijstr.importer.site2014
 
+import nl.lijstr.platform.jooq.Tables.GROUP_TITLE
 import nl.lijstr.platform.jooq.Tables.RATING
 import nl.lijstr.platform.jooq.Tables.SCORE_HINT
 import nl.lijstr.platform.jooq.Tables.SEASON_STATE
@@ -21,7 +22,7 @@ data class Tally2014(
 /**
  * Writes one planned line. Existing v3 data always wins, which also makes a re-run a no-op: an answer
  * only fills a missing or empty (`none`) one, season states and hints only where there's none, the
- * review only when the person has no rating on the show at all.
+ * review only when the person has no rating on the show at all, a show on the group list only once.
  */
 class Site2014Writer(
     private val db: DSLContext,
@@ -30,6 +31,24 @@ class Site2014Writer(
     val seasons = Tally2014()
     val reviews = Tally2014()
     val hints = Tally2014()
+    val listed = Tally2014()
+
+    /** Puts the show on the group's list; [by] is the first person with a 2014 line on it. */
+    fun list(
+        groupId: Long,
+        titleId: Long,
+        by: Long?,
+        at: OffsetDateTime,
+    ) = listed.count(
+        db
+            .insertInto(GROUP_TITLE)
+            .set(GROUP_TITLE.GROUP_ID, groupId)
+            .set(GROUP_TITLE.TITLE_ID, titleId)
+            .set(GROUP_TITLE.ADDED_BY, by)
+            .set(GROUP_TITLE.ADDED_AT, at)
+            .onConflictDoNothing()
+            .execute() == 1,
+    )
 
     fun write(
         userId: Long,

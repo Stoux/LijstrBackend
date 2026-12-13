@@ -4,7 +4,9 @@ import nl.lijstr.catalog.CatalogSync
 import nl.lijstr.catalog.ShowCatalog
 import nl.lijstr.catalog.TitleKind
 import nl.lijstr.importer.CountCheck
+import nl.lijstr.importer.ImportStore
 import nl.lijstr.platform.jooq.Tables.APP_USER
+import nl.lijstr.platform.jooq.Tables.USER_GROUP
 import org.jooq.DSLContext
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
@@ -12,6 +14,7 @@ import java.nio.file.Path
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
@@ -104,6 +107,7 @@ class Site2014Importer(
         val kinds = sortedMapOf<String, Int>()
         var missing = 0
         var noTitle = 0
+        val first = mutableMapOf<Long, Pair<Long, OffsetDateTime>>()
         mapped.forEach { (person, rows) ->
             rows.forEach { row ->
                 val show = byNumber[row.show]
@@ -113,14 +117,18 @@ class Site2014Importer(
                 } else {
                     val plan = Site2014Rules.plan(row, show)
                     kinds.merge(plan.kind, 1, Int::plus)
-                    val at =
-                        (data.changed[person to row.show] ?: FALLBACK)
-                            .atTime(
-                                NOON,
-                            ).atZone(AMSTERDAM)
-                            .toOffsetDateTime()
-                    missing += writer.write(people.getValue(person), titleId, plan, seasonIds[titleId].orEmpty(), at)
+                    val at = noon(data.changed[person to row.show] ?: FALLBACK)
+                    val userId = people.getValue(person)
+                    missing += writer.write(userId, titleId, plan, seasonIds[titleId].orEmpty(), at)
+                    first.merge(titleId, userId to at) { a, b -> if (b.second < a.second) b else a }
                 }
+            }
+        }
+        // Every 2014 show goes on the legacy group's list, like every imported movie.
+        legacyGroup()?.let { group ->
+            titles.values.forEach { titleId ->
+                val (by, at) = first[titleId] ?: (null to fallbackAt())
+                writer.list(group, titleId, by, at)
             }
         }
         return Applied(writer, kinds, missing, noTitle)
@@ -155,8 +163,16 @@ class Site2014Importer(
                 "reviews kept (already rated)" to w.reviews.kept,
                 "hints written" to w.hints.written,
                 "hints kept" to w.hints.kept,
+                "shows put on the group list" to w.listed.written,
+                "shows already on the group list" to w.listed.kept,
             )
     }
+
+    private fun legacyGroup(): Long? = dsl.fetchValue(USER_GROUP.ID, USER_GROUP.SLUG.eq(ImportStore.LEGACY_GROUP_SLUG))
+
+    private fun fallbackAt(): OffsetDateTime = noon(FALLBACK)
+
+    private fun noon(date: LocalDate): OffsetDateTime = date.atTime(NOON).atZone(AMSTERDAM).toOffsetDateTime()
 
     /** The show by its IMDb id, pulled in when new; null when TMDB has no show for it. */
     private fun title(show: Show2014): Long? =
