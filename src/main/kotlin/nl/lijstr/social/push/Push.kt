@@ -20,6 +20,7 @@ import org.springframework.core.task.TaskExecutor
 import org.springframework.http.ResponseEntity
 import org.springframework.http.client.JdkClientHttpRequestFactory
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
 import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PutMapping
@@ -95,7 +96,11 @@ class Push(
     fun hasDevice(userId: Long): Boolean =
         enabled && db.fetchExists(PUSH_SUBSCRIPTION, PUSH_SUBSCRIPTION.USER_ID.eq(userId))
 
-    /** One browser; an endpoint that moves to someone else (shared device) goes with them. */
+    /**
+     * One browser. The endpoint is the browser's own, so whoever subscribes with it now owns it:
+     * someone else's row for it (shared device, other login) is deleted first, never kept.
+     */
+    @Transactional
     fun subscribe(
         userId: Long,
         subscription: NewPushSubscription,
@@ -105,6 +110,12 @@ class Push(
             throw ApiException(ErrorCode.BAD_REQUEST, "Unknown push service", "push_endpoint")
         }
         db
+            .deleteFrom(PUSH_SUBSCRIPTION)
+            .where(PUSH_SUBSCRIPTION.ENDPOINT.eq(subscription.endpoint), PUSH_SUBSCRIPTION.USER_ID.ne(userId))
+            .returning(PUSH_SUBSCRIPTION.USER_ID)
+            .fetch()
+            .forEach { log.info("Push subscription moved from user {} to user {}", it.userId, userId) }
+        db
             .insertInto(PUSH_SUBSCRIPTION)
             .set(PUSH_SUBSCRIPTION.USER_ID, userId)
             .set(PUSH_SUBSCRIPTION.ENDPOINT, subscription.endpoint)
@@ -112,7 +123,6 @@ class Push(
             .set(PUSH_SUBSCRIPTION.AUTH, subscription.keys.auth)
             .onConflict(PUSH_SUBSCRIPTION.ENDPOINT)
             .doUpdate()
-            .set(PUSH_SUBSCRIPTION.USER_ID, userId)
             .set(PUSH_SUBSCRIPTION.P256DH, subscription.keys.p256dh)
             .set(PUSH_SUBSCRIPTION.AUTH, subscription.keys.auth)
             .execute()
