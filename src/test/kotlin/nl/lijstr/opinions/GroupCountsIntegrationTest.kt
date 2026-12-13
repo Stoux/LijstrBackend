@@ -24,4 +24,21 @@ class GroupCountsIntegrationTest : IntegrationTest() {
         assertEquals(1, counts["shows"].asInt())
         assertEquals(404, client().get("/api/v1/groups/$slug/counts").status)
     }
+
+    @Test
+    fun `openstaand lists the group's shows you haven't answered that others have seen`() {
+        val me = fixtures.user(permissions = setOf(Permission.MOVIES, Permission.SHOWS))
+        val kim = fixtures.user(permissions = setOf(Permission.MOVIES, Permission.SHOWS))
+        val (groupId, slug) = fixtures.group(members = arrayOf(me, kim))
+        val seen = fixtures.show("Gezien door Kim", listOf(2), 0, 0, "ended", groupId)
+        fixtures.show("Niemand", listOf(2), 0, 0, "ended", groupId)
+        fixtures.movie("Film", 2020, 7.0, null, groupId)
+        loggedIn(kim).put("/api/v1/titles/${seen.id}/state", mapOf("a" to "yes"))
+
+        val shows = loggedIn(me).get("/api/v1/groups/$slug/outstanding").body["shows"]
+
+        assertEquals(listOf(seen.id), shows.values().map { it["id"].asLong() })
+        assertEquals(1, shows[0]["seenBy"].asInt())
+        assertEquals(false, shows[0]["playback"].asBoolean())
+    }
 }

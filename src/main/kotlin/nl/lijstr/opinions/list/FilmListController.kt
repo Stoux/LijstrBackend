@@ -44,6 +44,8 @@ data class OpenEntry(
     /** Nog een cijfer: an imported nudge ("In 2014: ++") and where the score input starts. */
     @get:JsonInclude(JsonInclude.Include.NON_NULL)
     val hint: ScoreHint? = null,
+    /** A media server saw you play it: "Gezien?" from playback. */
+    val playback: Boolean = false,
 )
 
 data class OutstandingView(
@@ -51,6 +53,8 @@ data class OutstandingView(
     val forYou: List<OpenEntry>,
     val noScore: List<OpenEntry>,
     val notSeen: List<OpenEntry>,
+    /** Shows on the group list you haven't answered that someone you see has seen; groupAvg absent. */
+    val shows: List<OpenEntry> = emptyList(),
 )
 
 data class GroupProgress(
@@ -77,6 +81,7 @@ class FilmListController(
     private val coMembers: UserGroupsLookup,
     private val catalog: Catalog,
     private val hints: ScoreHints,
+    private val openShows: OpenShows,
 ) {
     @GetMapping("/groups/{slug}/films")
     @Operation(
@@ -128,15 +133,21 @@ class FilmListController(
         @PathVariable slug: String,
     ): OutstandingView {
         val viewer = currentUsers.require().id
-        val (buckets, suggested) = films.outstanding(group(viewer, slug), viewer)
+        val group = group(viewer, slug)
+        val (buckets, suggested) = films.outstanding(group, viewer)
 
-        fun List<OpenTitle>.entries() = map { OpenEntry(it.titleId, it.seenBy, it.groupAverage, suggested[it.titleId]) }
+        fun List<OpenTitle>.entries() =
+            map {
+                val playback = it.titleId in suggested && suggested[it.titleId] == null
+                OpenEntry(it.titleId, it.seenBy, it.groupAverage, suggested[it.titleId], playback = playback)
+            }
         val hinted = hints.of(viewer, buckets.noScore.map { it.titleId })
         return OutstandingView(
             buckets.todo.entries(),
             buckets.forYou.entries(),
             buckets.noScore.entries().map { it.copy(hint = hinted[it.id]) },
             buckets.notSeen.entries(),
+            openShows.of(group, viewer),
         )
     }
 
