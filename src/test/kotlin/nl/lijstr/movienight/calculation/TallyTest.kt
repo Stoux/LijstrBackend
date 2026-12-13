@@ -62,7 +62,10 @@ class TallyTest {
         assertEquals("NOPE-00", Codes.normalize("nope 00"))
         // Codes from before the longer format still parse.
         assertEquals("KAAS-42", Codes.normalize("kaas42"))
-        assertEquals(1000, List(1000) { Codes.random() }.toSet().size, "random codes don't repeat in a small batch")
+        // Seeded: unseeded, 1000 draws from 2.6 × 10⁸ codes collide about once in 500 runs.
+        val seeded = Random(7)
+        val batch = List(1000) { Codes.random(seeded) }.toSet()
+        assertEquals(1000, batch.size, "random codes don't repeat in a small batch")
     }
 
     @Test
