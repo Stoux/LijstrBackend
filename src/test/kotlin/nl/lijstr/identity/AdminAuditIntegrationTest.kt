@@ -64,6 +64,32 @@ class AdminAuditIntegrationTest : IntegrationTest() {
         assertEquals(listOf("comment.hide"), hidden.map { it["action"].asString() })
     }
 
+    @Test
+    fun `only an empty group can be deleted`() {
+        val admin = loggedIn(fixtures.admin())
+        val kim = fixtures.user()
+        val (empty, _) = fixtures.group()
+        val (used, _) = fixtures.group(members = arrayOf(kim))
+        val (listed, _) = fixtures.group()
+        db.execute("insert into list (owner_group_id, name, slug) values ($listed, 'Lijst', 'lijst-$listed')")
+        admin.post("/api/v1/admin/invites", mapOf("groupId" to empty))
+
+        val gone = admin.delete("/api/v1/admin/groups/$empty")
+        val members = admin.delete("/api/v1/admin/groups/$used")
+        val list = admin.delete("/api/v1/admin/groups/$listed")
+
+        assertEquals(204, gone.status, "$gone")
+        assertEquals(404, admin.delete("/api/v1/admin/groups/$empty").status)
+        assertEquals("group_not_empty", members.body["reason"].asString())
+        assertEquals("group_in_use", list.body["reason"].asString())
+        assertTrue(
+            entries(admin, "group").any {
+                it["action"].asString() == "group.delete" &&
+                    it["target"]["id"].asLong() == empty
+            },
+        )
+    }
+
     private fun entries(
         api: ApiClient,
         area: String,
