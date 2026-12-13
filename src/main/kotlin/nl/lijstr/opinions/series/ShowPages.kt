@@ -13,8 +13,8 @@ import nl.lijstr.identity.GroupRef
 import nl.lijstr.identity.UserDirectory
 import nl.lijstr.identity.UserGroupsLookup
 import nl.lijstr.identity.UserRef
-import nl.lijstr.lists.Lists
 import nl.lijstr.lists.TitleListEntry
+import nl.lijstr.lists.TitleLists
 import nl.lijstr.opinions.calculation.Answer
 import nl.lijstr.opinions.calculation.Reaction
 import nl.lijstr.opinions.calculation.Scores
@@ -134,7 +134,7 @@ class ShowPages(
     private val users: UserDirectory,
     private val feedback: Feedback,
     private val merges: TitleMerges,
-    private val userLists: Lists,
+    private val userLists: TitleLists,
 ) {
     fun show(
         viewer: Long?,
