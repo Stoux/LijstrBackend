@@ -6,8 +6,9 @@ on:
   pull_request:
   workflow_dispatch:
 
+# v3 runs never cancel each other (one may be deploying); the deploy job queues on its own.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ${{ github.ref == 'refs/heads/v3' && format('ci-v3-{0}', github.sha) || format('ci-{0}', github.ref) }}
   cancel-in-progress: true
 
 permissions:
@@ -84,3 +85,13 @@ jobs:
           tags: |
             ghcr.io/stoux/lijstr-backend:v3
             ghcr.io/stoux/lijstr-backend:${{ github.sha }}
+
+  # Waits for approval on the `production` environment, so v3 only goes live when Leon says so.
+  # Off until the repo variable DEPLOY_ENABLED is "true" (set once the VPS and secrets exist).
+  deploy:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/v3' && vars.DEPLOY_ENABLED == 'true'
+    uses: ./.github/workflows/deploy.yml
+    with:
+      tag: ${{ github.sha }}
+    secrets: inherit
