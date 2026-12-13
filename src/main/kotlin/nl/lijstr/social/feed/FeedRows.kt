@@ -40,6 +40,13 @@ data class VisibleRows(
     val groups: Map<Long, GroupRef> = emptyMap(),
 )
 
+/** Which slice of the feed: older than [before], newer than [since], by [actors] only (reviewer pins). */
+data class FeedWindow(
+    val before: Cursor? = null,
+    val since: OffsetDateTime? = null,
+    val actors: Set<Long>? = null,
+)
+
 /**
  * Who sees what, decided at read time: activity on a title by members whose films or shows the
  * viewer sees through a group (deactivated people's history stays), and news of those groups.
@@ -58,7 +65,7 @@ class FeedRows(
         viewer: Long,
         groups: List<ViewedGroup>,
         kinds: Set<String>,
-        window: Pair<Cursor?, OffsetDateTime?>,
+        window: FeedWindow,
         limit: Int,
         lang: Lang,
     ): VisibleRows {
@@ -82,7 +89,7 @@ class FeedRows(
                     ).and(ACTIVITY.ACTOR_ID.`in`(visibility.visibleMembers(viewer, it.ref.id)))
             }
         val byId = groups.associateBy { it.ref.id }
-        val (before, since) = window
+        val (before, since, actors) = window
         val rows =
             db
                 .selectFrom(ACTIVITY)
@@ -96,6 +103,7 @@ class FeedRows(
                     ACTIVITY.KIND.`in`(kinds),
                     before?.let { DSL.row(ACTIVITY.AT, ACTIVITY.ID).lt(it.at, it.id) } ?: DSL.noCondition(),
                     since?.let { ACTIVITY.AT.ge(it) } ?: DSL.noCondition(),
+                    actors?.let { ACTIVITY.ACTOR_ID.`in`(it) } ?: DSL.noCondition(),
                 ).orderBy(ACTIVITY.AT.desc(), ACTIVITY.ID.desc())
                 .limit(limit)
                 .fetch()

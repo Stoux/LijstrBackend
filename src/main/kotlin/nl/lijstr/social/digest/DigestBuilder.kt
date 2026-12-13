@@ -19,6 +19,7 @@ import nl.lijstr.social.calculation.InboxKind
 import nl.lijstr.social.calculation.InboxSection
 import nl.lijstr.social.feed.FeedItems
 import nl.lijstr.social.feed.FeedRows
+import nl.lijstr.social.feed.FeedWindow
 import nl.lijstr.social.inbox.InboxStore
 import org.jooq.DSLContext
 import org.jooq.impl.DSL
@@ -159,9 +160,18 @@ class DigestBuilder(
                     group.member
                 }
             }
-        val read = rows.read(userId, mine, HIGHLIGHT_KINDS, null to since, GROUP_ROWS, lang)
+        val read = rows.read(userId, mine, HIGHLIGHT_KINDS, FeedWindow(since = since), GROUP_ROWS, lang)
         val highlights = items.of(userId, read.copy(rows = read.rows.filter { it.actorId != userId })).take(LINES)
-        val added = rows.read(userId, mine, setOf(GROUP_TITLE_ADDED), null to since, GROUP_ROWS, lang).rows.size
+        val added =
+            rows
+                .read(
+                    userId,
+                    mine,
+                    setOf(GROUP_TITLE_ADDED),
+                    FeedWindow(since = since),
+                    GROUP_ROWS,
+                    lang,
+                ).rows.size
         return highlights.map { texts.highlight(it) } + listOfNotNull(texts.added(added).takeIf { added > 0 })
     }
 

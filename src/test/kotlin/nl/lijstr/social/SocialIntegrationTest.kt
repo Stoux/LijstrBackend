@@ -90,6 +90,14 @@ class SocialIntegrationTest : IntegrationTest() {
         assertEquals(home, all[0]["group"]["slug"].asString())
         assertEquals(listOf(bas.id, kim.id), all.drop(1).map { it["actor"]["id"].asLong() })
         assertEquals(listOf(kim.id, kim.id), onlyHome.map { it["actor"]["id"].asLong() })
+        api.put("/api/v1/me/reviewer-pins", mapOf("userIds" to listOf(bas.id)))
+        val pinned =
+            api
+                .get("/api/v1/feed?reviewers=pins")
+                .body["items"]
+                .values()
+                .map { it["actor"]["id"].asLong() }
+        assertEquals(listOf(bas.id), pinned)
         assertEquals(2, api.get("/api/v1/feed/summary").body["week"]["ratings"].asInt())
         assertEquals(2, api.get("/api/v1/feed/summary?group=$club").body["counts"]["reviews"].asInt())
     }
