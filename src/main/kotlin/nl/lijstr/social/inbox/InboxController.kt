@@ -9,6 +9,7 @@ import nl.lijstr.catalog.Lang
 import nl.lijstr.identity.CurrentUsers
 import nl.lijstr.identity.UserDirectory
 import nl.lijstr.identity.UserRef
+import nl.lijstr.opinions.SocialReads
 import nl.lijstr.platform.error.ApiException
 import nl.lijstr.platform.error.ErrorCode
 import nl.lijstr.social.calculation.InboxActors
@@ -42,7 +43,7 @@ data class InboxEntry(
     val more: Int,
     val title: TitleCard?,
     val episode: Ep?,
-    /** Kind specific: commentId, onUserId, episodeId, target, targetId, emoji, suggestionId, groupId, season, open. */
+    /** Kind specific (see m5-social.md); reply / mention also carry the comment's current `bodyMd`. */
     val ref: Map<String, Any?>,
 )
 
@@ -66,6 +67,7 @@ class InboxController(
     private val live: Live,
     private val users: UserDirectory,
     private val catalog: Catalog,
+    private val reads: SocialReads,
     private val currentUsers: CurrentUsers,
 ) {
     @GetMapping("/me/inbox")
@@ -94,7 +96,7 @@ class InboxController(
                 Cursor.parse(before)?.let { it.at to it.id },
                 limit.coerceIn(1, LIMIT_MAX),
             )
-        val refs = records.associate { it.id to store.refOf(it) }
+        val refs = withBodies(records.associate { it.id to store.refOf(it) }, userId)
         val people =
             users
                 .refs(
@@ -157,6 +159,17 @@ class InboxController(
         if (!store.done(userId, id)) throw ApiException(ErrorCode.NOT_FOUND)
         live.badge(userId) { store.badge(userId) }
         return ResponseEntity.noContent().build()
+    }
+
+    /** Adds the comment as it reads now: gone once deleted or hidden. */
+    private fun withBodies(
+        refs: Map<Long, Map<String, Any?>>,
+        userId: Long,
+    ): Map<Long, Map<String, Any?>> {
+        val bodies = reads.comments(refs.values.mapNotNull { (it["commentId"] as? Number)?.toLong() }.toSet(), userId)
+        return refs.mapValues { (_, ref) ->
+            (ref["commentId"] as? Number)?.toLong()?.let { ref + ("bodyMd" to bodies[it]?.bodyMd) } ?: ref
+        }
     }
 
     private companion object {

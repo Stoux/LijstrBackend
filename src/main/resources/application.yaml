@@ -79,8 +79,6 @@ lijstr:
       # The digest goes out late morning; series nudges are worked out before it.
       digest: "0 45 11 * * *"
       nudges: "0 0 10 * * *"
-      # Until stats announces the Year in Review itself.
-      yir-ready: "0 0 9 1 12 *"
 
 management:
   server:

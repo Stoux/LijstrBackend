@@ -3,12 +3,14 @@ package nl.lijstr.social.inbox
 import nl.lijstr.groups.GroupTitleAdded
 import nl.lijstr.groups.MemberJoined
 import nl.lijstr.groups.permission.VisibilityService
+import nl.lijstr.integrations.PlaybackSuggested
 import nl.lijstr.opinions.BehindNudge
 import nl.lijstr.opinions.CommentPosted
 import nl.lijstr.opinions.ReactionAdded
 import nl.lijstr.opinions.SeriesNudge
 import nl.lijstr.social.calculation.InboxKind
 import nl.lijstr.social.safely
+import nl.lijstr.stats.YirSnapshotReady
 import nl.lijstr.watching.WatchedWith
 import org.slf4j.LoggerFactory
 import org.springframework.context.event.EventListener
@@ -109,6 +111,42 @@ class InboxWriter(
                     Notice(it, InboxKind.GROUP_MEMBER, event.userId, null, ref, "member:${event.groupId}:${today()}"),
                 )
             }
+        }
+
+    @TransactionalEventListener(fallbackExecution = true)
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    fun on(event: PlaybackSuggested) =
+        safely("playback") {
+            val ref =
+                mapOf(
+                    "suggestionId" to event.suggestionId,
+                    "episodeIds" to event.episodeIds,
+                    "episodeId" to event.episodeIds.firstOrNull(),
+                )
+            notifier.notify(
+                Notice(
+                    event.userId,
+                    InboxKind.PLAYBACK,
+                    null,
+                    event.titleId,
+                    ref,
+                    "playback:${event.suggestionId}",
+                    once = true,
+                ),
+            )
+        }
+
+    /** Stats' nightly run wrote a first Year in Review: the person's own, or their group's. */
+    @TransactionalEventListener(fallbackExecution = true)
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    fun on(event: YirSnapshotReady) =
+        safely("year in review") {
+            val people =
+                event.userId?.let(::setOf)
+                    ?: event.groupId?.let { visibility.listedMembers(it, member = true) }.orEmpty()
+            val key = event.groupId?.let { "yir:${event.year}:group:$it" } ?: "yir:${event.year}"
+            val ref = mapOf("year" to event.year, "groupId" to event.groupId)
+            people.forEach { notifier.notify(Notice(it, InboxKind.YIR_READY, null, null, ref, key, once = true)) }
         }
 
     @EventListener

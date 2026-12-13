@@ -161,6 +161,7 @@ class SocialIntegrationTest : IntegrationTest() {
         val reaction = inbox.body["items"][1]
         assertEquals(listOf(bas.id, me.id), reaction["actors"].values().map { it["id"].asLong() })
         assertEquals("😂", reaction["ref"]["emoji"].asString())
+        assertEquals("Zie je dit @${kim.username}?", inbox.body["items"][2]["ref"]["bodyMd"].asString())
         assertEquals(3, inbox.body["counts"]["yours"].asInt())
         assertEquals(1, with.body["items"].size())
         assertTrue(with.body["items"][0]["ref"]["suggestionId"].isNumber)
