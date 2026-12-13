@@ -107,6 +107,10 @@ tasks.withType<Test>().configureEach {
     systemProperty("LIJSTR_APP_KEY", "test-only-app-key")
     // A dead SMTP port: tests capture mail in memory, so a running Mailpit can't hide a real send.
     systemProperty("spring.mail.port", "1")
+    // Every distinct test context stays cached; bound the cache and give metaspace room, or CI runs out.
+    systemProperty("spring.test.context.cache.maxSize", "12")
+    maxHeapSize = "2g"
+    jvmArgs("-XX:MaxMetaspaceSize=1g")
 }
 
 val openApiTest = "nl.lijstr.platform.web.OpenApiSpecTest"
