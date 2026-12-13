@@ -1,0 +1,52 @@
+name: Deploy
+
+# After CI pushed an image (called with the commit sha), or by hand with any pushed tag to roll back.
+# The `production` environment holds the secrets and needs Leon's approval; see deploy/RUNBOOK.md.
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Image tag to run (a commit sha, or v3)
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    env:
+      TAG: ${{ inputs.tag }}
+      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+      DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+      DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: SSH key
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/id_deploy
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/id_deploy ~/.ssh/known_hosts
+
+      # The compose file and the script live in this repo; the server always runs the current ones.
+      - name: Copy the deploy files
+        run: |
+          scp -i ~/.ssh/id_deploy deploy/compose.prod.yaml deploy/remote-deploy.sh deploy/.env.prod.example \
+            "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/"
+
+      - name: Deploy the backend
+        run: ssh -i ~/.ssh/id_deploy "$DEPLOY_USER@$DEPLOY_HOST" "$DEPLOY_PATH/remote-deploy.sh backend $(printf %q "$TAG")"
