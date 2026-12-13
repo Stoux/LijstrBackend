@@ -83,6 +83,12 @@ interface Catalog {
     /** Season, number and name of these episodes; unknown ids are left out. */
     fun episodeRefs(ids: Collection<Long>): Map<Long, EpisodeRef>
 
+    /** Of [ids]: the latest NL streaming provider (flatrate or free) each showed up on after [since]. */
+    fun providerArrivals(
+        ids: Collection<Long>,
+        since: OffsetDateTime,
+    ): Map<Long, ProviderArrival>
+
     companion object {
         const val DEFAULT_LIMIT = 20
     }
@@ -128,6 +134,12 @@ data class ProviderRef(
     val id: Int,
     val name: String,
     val logo: String?,
+)
+
+/** A title new on an NL streaming provider ("Nieuw op Netflix"). */
+data class ProviderArrival(
+    val provider: ProviderRef,
+    val at: OffsetDateTime,
 )
 
 data class GenreRef(

@@ -8,6 +8,7 @@ import jakarta.validation.Valid
 import jakarta.validation.constraints.Pattern
 import jakarta.validation.constraints.Positive
 import nl.lijstr.catalog.Catalog
+import nl.lijstr.catalog.ProviderRef
 import nl.lijstr.catalog.TitleKind
 import nl.lijstr.identity.CurrentUsers
 import nl.lijstr.identity.UserDirectory
@@ -38,6 +39,8 @@ data class TitleHit(
     val onGroupLists: List<Long> = emptyList(),
     val mine: Op? = null,
     val expected: Double? = null,
+    /** Nieuw op NL-diensten: the service it just showed up on. */
+    val newOn: ProviderRef? = null,
 )
 
 data class SearchResult(

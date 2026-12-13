@@ -114,6 +114,37 @@ class ProfileSearchIntegrationTest : IntegrationTest() {
     }
 
     @Test
+    fun `nieuw op NL-diensten is the group's unseen films newly streamable, newest first`() {
+        val me = fixtures.user()
+        val (groupId, _) = fixtures.group(members = arrayOf(me))
+        val seen = fixtures.movie("Al gezien, net op Netflix", 2020, 7.0, null, groupId)
+        val older = fixtures.movie("Vorige week", 2020, 7.0, null, groupId)
+        val newest = fixtures.movie("Gisteren", 2020, 7.0, null, groupId)
+        val rental = fixtures.movie("Alleen te huur", 2020, 7.0, null, groupId)
+        val stale = fixtures.movie("Al lang", 2020, 7.0, null, groupId)
+        db.execute("insert into provider (id, name) values (8, 'Netflix'), (2, 'Apple TV') on conflict do nothing")
+        listOf(
+            Triple(seen, "flatrate", "1 day"),
+            Triple(older, "flatrate", "7 days"),
+            Triple(newest, "flatrate", "1 day"),
+            Triple(rental, "rent", "1 day"),
+            Triple(stale, "flatrate", "60 days"),
+        ).forEach { (film, offer, ago) ->
+            val provider = if (offer == "rent") 2 else 8
+            db.execute(
+                "insert into title_provider (title_id, provider_id, offer, first_seen_at) " +
+                    "values ($film, $provider, '$offer', now() - interval '$ago')",
+            )
+        }
+        loggedIn(me).put("/api/v1/titles/$seen/state", mapOf("a" to "yes"))
+
+        val shelf = loggedIn(me).get("/api/v1/discover/films?shelf=providers").body.values()
+
+        assertEquals(listOf(newest, older), shelf.map { it["id"].asLong() })
+        assertEquals("Netflix", shelf.first()["newOn"]["name"].asString())
+    }
+
+    @Test
     fun `without a TMDB key the TMDB parts come back empty, search keeps working`() {
         val api = loggedIn(fixtures.user())
         fixtures.movie("Plorkvanger")

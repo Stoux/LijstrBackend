@@ -9,6 +9,7 @@ import nl.lijstr.catalog.GenreRef
 import nl.lijstr.catalog.ImdbScore
 import nl.lijstr.catalog.Lang
 import nl.lijstr.catalog.ListMeta
+import nl.lijstr.catalog.ProviderArrival
 import nl.lijstr.catalog.ProviderOffer
 import nl.lijstr.catalog.ProviderRef
 import nl.lijstr.catalog.TitleDetailMeta
@@ -32,6 +33,7 @@ import nl.lijstr.platform.jooq.tables.records.TitleRecord
 import nl.lijstr.platform.jooq.tables.records.TitleTextRecord
 import org.jooq.DSLContext
 import org.springframework.stereotype.Component
+import java.time.OffsetDateTime
 
 /** Title metadata from the catalog tables, a handful of queries per call however many titles. */
 @Component
@@ -154,6 +156,33 @@ class TitleMetaQueries(
                 SEASON.NUMBER.eq(season.toShort()),
                 EPISODE.NUMBER.eq(number.toShort()),
             ).fetchOne(EPISODE.ID)
+
+    fun providerArrivals(
+        ids: Collection<Long>,
+        since: OffsetDateTime,
+    ): Map<Long, ProviderArrival> {
+        if (ids.isEmpty()) return emptyMap()
+        return dsl
+            .select(
+                TITLE_PROVIDER.TITLE_ID,
+                TITLE_PROVIDER.FIRST_SEEN_AT,
+                PROVIDER.ID,
+                PROVIDER.NAME,
+                PROVIDER.LOGO_PATH,
+            ).from(TITLE_PROVIDER)
+            .join(PROVIDER)
+            .on(PROVIDER.ID.eq(TITLE_PROVIDER.PROVIDER_ID))
+            .where(
+                TITLE_PROVIDER.TITLE_ID.`in`(ids),
+                TITLE_PROVIDER.OFFER.`in`(STREAMING),
+                TITLE_PROVIDER.FIRST_SEEN_AT.gt(since),
+            ).orderBy(TITLE_PROVIDER.FIRST_SEEN_AT.desc(), PROVIDER.ID)
+            .fetch()
+            .groupBy { it.value1() }
+            .mapValues { (_, rows) ->
+                rows.first().let { ProviderArrival(ProviderRef(it.value3(), it.value4(), it.value5()), it.value2()) }
+            }
+    }
 
     fun episodeRefs(ids: Collection<Long>): Map<Long, EpisodeRef> {
         if (ids.isEmpty()) return emptyMap()
@@ -358,5 +387,8 @@ class TitleMetaQueries(
         const val DIRECTOR = "director"
         const val LIST_CAST = 8
         const val DETAIL_CAST = 20
+
+        /** Offers you can just watch: "op NL-diensten". */
+        val STREAMING = listOf("flatrate", "free")
     }
 }

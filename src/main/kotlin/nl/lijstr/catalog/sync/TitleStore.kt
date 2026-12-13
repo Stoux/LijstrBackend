@@ -32,12 +32,13 @@ class TitleStore(
     ): Long =
         dsl.transactionResult { tx ->
             val db = tx.dsl()
+            val known = db.fetchExists(TITLE, TITLE.KIND.eq(snapshot.kind.db), TITLE.TMDB_ID.eq(snapshot.tmdbId))
             val id = upsertTitle(db, snapshot, preferredId)
             writeTexts(db, id, snapshot)
             writeGenres(db, id, snapshot.genres)
             writeCredits(db, id, snapshot.credits)
             writeVideos(db, id, snapshot.videos)
-            writeProviders(db, id, snapshot.providers)
+            writeProviders(db, id, snapshot.providers, known)
             writeNetworks(db, id, snapshot.networks)
             writeSeasons(db, id, snapshot.seasons)
             id
@@ -281,14 +282,35 @@ class TitleStore(
             }.execute()
     }
 
+    /**
+     * Keeps the rows that are still offered (with their first-seen time), drops the gone ones and
+     * adds the new ones: seen now on a title we already had ([known]), else null (not news).
+     */
     private fun writeProviders(
         db: DSLContext,
         id: Long,
         providers: List<ProviderSnapshot>,
+        known: Boolean,
     ) {
-        db.deleteFrom(TITLE_PROVIDER).where(TITLE_PROVIDER.TITLE_ID.eq(id)).execute()
-        if (providers.isEmpty()) return
-        providers
+        val offered = providers.distinctBy { it.id to it.offer }
+        val current =
+            db
+                .select(TITLE_PROVIDER.PROVIDER_ID, TITLE_PROVIDER.OFFER)
+                .from(TITLE_PROVIDER)
+                .where(TITLE_PROVIDER.TITLE_ID.eq(id))
+                .fetchSet { it.value1() to it.value2() }
+        val wanted = offered.map { it.id to it.offer }.toSet()
+        (current - wanted).forEach { (provider, offer) ->
+            db
+                .deleteFrom(TITLE_PROVIDER)
+                .where(
+                    TITLE_PROVIDER.TITLE_ID.eq(id),
+                    TITLE_PROVIDER.PROVIDER_ID.eq(provider),
+                    TITLE_PROVIDER.OFFER.eq(offer),
+                ).execute()
+        }
+        if (offered.isEmpty()) return
+        offered
             .distinctBy { it.id }
             .sortedBy { it.id }
             .fold(db.insertInto(PROVIDER, PROVIDER.ID, PROVIDER.NAME, PROVIDER.LOGO_PATH)) { q, p ->
@@ -298,17 +320,22 @@ class TitleStore(
             .set(PROVIDER.NAME, DSL.excluded(PROVIDER.NAME))
             .set(PROVIDER.LOGO_PATH, DSL.excluded(PROVIDER.LOGO_PATH))
             .execute()
-        providers
+        val firstSeen = if (known) DSL.currentOffsetDateTime() else DSL.inline(null, TITLE_PROVIDER.FIRST_SEEN_AT)
+        offered
             .fold(
                 db.insertInto(
                     TITLE_PROVIDER,
                     TITLE_PROVIDER.TITLE_ID,
                     TITLE_PROVIDER.PROVIDER_ID,
                     TITLE_PROVIDER.OFFER,
+                    TITLE_PROVIDER.FIRST_SEEN_AT,
                 ),
             ) { q, p ->
-                q.values(id, p.id, p.offer)
-            }.execute()
+                q.values(DSL.inline(id), DSL.inline(p.id), DSL.inline(p.offer), firstSeen)
+            }.onConflict(TITLE_PROVIDER.TITLE_ID, TITLE_PROVIDER.PROVIDER_ID, TITLE_PROVIDER.OFFER)
+            .doUpdate()
+            .set(TITLE_PROVIDER.UPDATED_AT, DSL.currentOffsetDateTime())
+            .execute()
     }
 
     private fun writeNetworks(

@@ -8,6 +8,7 @@ import nl.lijstr.catalog.FilmMeta
 import nl.lijstr.catalog.Lang
 import nl.lijstr.catalog.ListMeta
 import nl.lijstr.catalog.PersonCredits
+import nl.lijstr.catalog.ProviderArrival
 import nl.lijstr.catalog.Shelf
 import nl.lijstr.catalog.TitleDetailMeta
 import nl.lijstr.catalog.TitleKind
@@ -116,6 +117,11 @@ class CatalogService(
     override fun timeline(titleId: Long): List<ExternalTimelineRow> = meta.timeline(titleId)
 
     override fun episodeRefs(ids: Collection<Long>): Map<Long, EpisodeRef> = meta.episodeRefs(ids)
+
+    override fun providerArrivals(
+        ids: Collection<Long>,
+        since: OffsetDateTime,
+    ): Map<Long, ProviderArrival> = meta.providerArrivals(ids, since)
 
     private companion object {
         val AMSTERDAM: ZoneId = ZoneId.of("Europe/Amsterdam")

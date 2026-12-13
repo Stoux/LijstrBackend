@@ -111,6 +111,39 @@ class CatalogSyncTest(
     }
 
     @Test
+    fun `a provider is news only when it shows up on a title we had, gone ones go`() {
+        val id = assertNotNull(sync.syncMovie(496243))
+        val rows = TITLE_PROVIDER.TITLE_ID.eq(id)
+        val total = dsl.fetchCount(TITLE_PROVIDER, rows)
+        assertTrue(total > 1)
+        // a new title brings its providers along: not news
+        assertEquals(total, dsl.fetchCount(TITLE_PROVIDER, rows.and(TITLE_PROVIDER.FIRST_SEEN_AT.isNull)))
+        val dropped =
+            dsl
+                .selectFrom(TITLE_PROVIDER)
+                .where(rows)
+                .limit(1)
+                .fetchSingle()
+        dsl
+            .deleteFrom(TITLE_PROVIDER)
+            .where(rows, TITLE_PROVIDER.PROVIDER_ID.eq(dropped.providerId), TITLE_PROVIDER.OFFER.eq(dropped.offer))
+            .execute()
+        dsl
+            .insertInto(TITLE_PROVIDER)
+            .set(TITLE_PROVIDER.TITLE_ID, id)
+            .set(TITLE_PROVIDER.PROVIDER_ID, dropped.providerId)
+            .set(TITLE_PROVIDER.OFFER, if (dropped.offer == "rent") "buy" else "rent")
+            .onConflictDoNothing()
+            .execute()
+
+        sync.syncMovie(496243)
+
+        val fresh = dsl.selectFrom(TITLE_PROVIDER).where(rows, TITLE_PROVIDER.FIRST_SEEN_AT.isNotNull).fetch()
+        assertEquals(listOf(dropped.providerId to dropped.offer), fresh.map { it.providerId to it.offer })
+        assertEquals(total, dsl.fetchCount(TITLE_PROVIDER, rows))
+    }
+
+    @Test
     fun `a translated title wins`() {
         val id = assertNotNull(sync.syncMovie(496243))
         val texts = dsl.selectFrom(TITLE_TEXT).where(TITLE_TEXT.TITLE_ID.eq(id)).fetchMap(TITLE_TEXT.LANG)

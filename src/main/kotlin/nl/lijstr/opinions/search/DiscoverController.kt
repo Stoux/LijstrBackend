@@ -4,6 +4,7 @@ import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.Parameter
 import io.swagger.v3.oas.annotations.tags.Tag
 import nl.lijstr.catalog.Catalog
+import nl.lijstr.catalog.FilmMeta
 import nl.lijstr.catalog.Shelf
 import nl.lijstr.catalog.TitleKind
 import nl.lijstr.groups.GroupLists
@@ -18,10 +19,14 @@ import nl.lijstr.platform.error.ErrorCode
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
+import java.time.Clock
+import java.time.Duration
+import java.time.OffsetDateTime
 
 /**
- * Ontdek: TMDB shelves (NL) marked with what's yours, plus `expected` ("Verwacht voor jou"): the
- * titles on your groups' lists you haven't seen, best Verwacht first.
+ * Ontdek: TMDB shelves (NL) marked with what's yours, plus two of the titles on your groups' lists
+ * you haven't seen: `expected` ("Verwacht voor jou", best Verwacht first) and `providers` ("Nieuw
+ * op NL-diensten", newly streamable in the last 30 days).
  */
 @RestController
 @Tag(name = "films")
@@ -33,6 +38,7 @@ class DiscoverController(
     private val groupLists: GroupLists,
     private val opinions: GroupOpinionReads,
     private val marks: HitMarks,
+    private val clock: Clock,
 ) {
     @GetMapping("/discover/films")
     @Operation(
@@ -58,6 +64,7 @@ class DiscoverController(
     ): List<TitleHit> {
         val viewer = currentUsers.require().id
         if (shelf.equals(EXPECTED, ignoreCase = true)) return expected(viewer, kind)
+        if (shelf.equals(NEW_ON_PROVIDERS, ignoreCase = true)) return newOnProviders(viewer, kind)
         val which =
             Shelf.entries.firstOrNull { it.name.equals(shelf, ignoreCase = true) }
                 ?: throw ApiException(ErrorCode.BAD_REQUEST, "Unknown shelf", "bad_shelf")
@@ -71,7 +78,35 @@ class DiscoverController(
     private fun expected(
         viewer: Long,
         kind: TitleKind,
+    ): List<TitleHit> =
+        marks
+            .mark(viewer, unseen(viewer, kind).values.map { it.hit() })
+            .filter { it.expected != null }
+            .sortedWith(compareByDescending<TitleHit> { it.expected }.thenBy { it.title })
+            .take(SHELF_SIZE)
+
+    /** Nieuw op NL-diensten: of those, what showed up on an NL streaming service lately, newest first. */
+    private fun newOnProviders(
+        viewer: Long,
+        kind: TitleKind,
     ): List<TitleHit> {
+        val meta = unseen(viewer, kind)
+        val since = OffsetDateTime.now(clock).minus(NEW_WINDOW)
+        val hits =
+            catalog
+                .providerArrivals(meta.keys, since)
+                .entries
+                .sortedByDescending { it.value.at }
+                .take(SHELF_SIZE)
+                .mapNotNull { (id, arrival) -> meta[id]?.hit()?.copy(newOn = arrival.provider) }
+        return marks.mark(viewer, hits)
+    }
+
+    /** The titles on your groups' lists you haven't seen. */
+    private fun unseen(
+        viewer: Long,
+        kind: TitleKind,
+    ): Map<Long, FilmMeta> {
         val listed = groups.groupsOf(viewer).flatMap { g -> groupLists.titles(g.id).map { it.titleId } }.toSet()
         val meta = catalog.listMeta(listed, users.langFor(viewer)).titles.filterValues { it.kind == kind }
         val seen =
@@ -80,20 +115,18 @@ class DiscoverController(
                 .ops
                 .filterValues { ops -> ops.any { it.a == Answer.YES } }
                 .keys
-        val hits =
-            (meta - seen).values.map {
-                TitleHit(it.id, null, it.kind.db, it.title, it.subtitle, it.year, it.poster, it.imdb?.toDouble())
-            }
-        return marks
-            .mark(viewer, hits)
-            .filter { it.expected != null }
-            .sortedWith(compareByDescending<TitleHit> { it.expected }.thenBy { it.title })
-            .take(EXPECTED_SIZE)
+        return meta - seen
     }
+
+    private fun FilmMeta.hit() = TitleHit(id, null, kind.db, title, subtitle, year, poster, imdb?.toDouble())
 
     private companion object {
         const val EXPECTED = "expected"
-        const val EXPECTED_SIZE = 20
-        const val SHELVES = "trending, popular, upcoming, top (TMDB) or expected (Verwacht voor jou)"
+        const val NEW_ON_PROVIDERS = "providers"
+        const val SHELF_SIZE = 20
+        val NEW_WINDOW: Duration = Duration.ofDays(30)
+        const val SHELVES =
+            "trending, popular, upcoming, top (TMDB), expected (Verwacht voor jou) or providers " +
+                "(Nieuw op NL-diensten)"
     }
 }
