@@ -10,6 +10,7 @@ import nl.lijstr.identity.UserDirectory
 import nl.lijstr.identity.UserRef
 import nl.lijstr.opinions.OpinionChanged
 import nl.lijstr.opinions.RatingSaved
+import nl.lijstr.opinions.TitleRewatched
 import nl.lijstr.opinions.WishAdded
 import nl.lijstr.opinions.calculation.Answer
 import nl.lijstr.opinions.calculation.Scores
@@ -185,7 +186,10 @@ class MyTitles(
             val state = store.stateForUpdate(userId, titleId)
             val rating = entry.rating
             if (entry.mode != LogMode.UNCHANGED) applyRating(userId, titleId, entry.mode, rating, now)
-            entry.watch?.let { watches.add(userId, titleId, it) }
+            entry.watch?.let {
+                if (watches.exists(userId, titleId)) events.publishEvent(TitleRewatched(userId, titleId))
+                watches.add(userId, titleId, it)
+            }
             // A score or a watch means you saw it; a review alone can be a "why not".
             if (entry.watch != null || rating?.score != null) {
                 if (!watches.exists(userId, titleId)) watches.add(userId, titleId, UNDATED)

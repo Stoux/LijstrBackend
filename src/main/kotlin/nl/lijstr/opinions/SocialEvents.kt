@@ -61,6 +61,12 @@ data class WishAdded(
     val titleId: Long,
 )
 
+/** A watch logged on a film you had already seen. Episode rewatches come as [EpisodesWatched]. */
+data class TitleRewatched(
+    val userId: Long,
+    val titleId: Long,
+)
+
 /**
  * The daily series check found something for someone: `new_episode`, `new_season`,
  * `reminder_quiet` (stopped at [episodeId]?) or `reminder_season` ([season] done, no score).

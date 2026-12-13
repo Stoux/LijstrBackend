@@ -133,6 +133,30 @@ class SocialIntegrationTest : IntegrationTest() {
     }
 
     @Test
+    fun `a rewatch and an add to a personal list show in the feed`() {
+        val me = fixtures.user()
+        val kim = fixtures.user()
+        val (_, slug) = fixtures.group(members = arrayOf(me, kim))
+        val film = fixtures.movie("Nogmaalsfilm")
+        val kimApi = loggedIn(kim)
+        val watch = mapOf("at" to "2026-12-01T20:00:00+01:00", "precision" to "day")
+        kimApi.post("/api/v1/titles/$film/log", mapOf("mode" to "unchanged", "watch" to watch))
+        kimApi.post("/api/v1/titles/$film/log", mapOf("mode" to "unchanged", "watch" to watch))
+        val list = kimApi.post("/api/v1/lists", mapOf("name" to "Kerst")).body["list"]["id"].asLong()
+        kimApi.post("/api/v1/lists/$list/items", mapOf("titleId" to film))
+
+        val items =
+            loggedIn(me)
+                .get("/api/v1/feed?group=$slug")
+                .body["items"]
+                .values()
+                .toList()
+
+        assertEquals(listOf("list_item_added", "rewatch"), items.map { it["kind"].asString() })
+        assertEquals("Kerst", items[0]["list"]["name"].asString())
+    }
+
+    @Test
     fun `replies, mentions, reactions and watched-with land in the inbox, bundled, routed by the matrix`() {
         val me = fixtures.user()
         val kim = fixtures.user()

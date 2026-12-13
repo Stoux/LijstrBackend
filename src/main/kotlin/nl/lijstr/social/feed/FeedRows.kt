@@ -138,7 +138,7 @@ class FeedRows(
             mapOf(
                 "ratings" to setOf("rating", "season_rating"),
                 "reviews" to setOf("review"),
-                "watching" to setOf("show_started", "show_finished", "show_stopped"),
+                "watching" to setOf("show_started", "show_finished", "show_stopped", "rewatch"),
                 "episodes" to setOf("episode"),
                 "comments" to setOf("comment", "episode_comment", "reply"),
                 "wish" to setOf("wish"),

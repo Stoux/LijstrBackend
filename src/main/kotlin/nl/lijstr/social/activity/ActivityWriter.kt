@@ -9,6 +9,7 @@ import nl.lijstr.opinions.CommentPosted
 import nl.lijstr.opinions.EpisodesWatched
 import nl.lijstr.opinions.RatingSaved
 import nl.lijstr.opinions.ShowStatusChanged
+import nl.lijstr.opinions.TitleRewatched
 import nl.lijstr.opinions.WishAdded
 import nl.lijstr.platform.jooq.Tables.ACTIVITY
 import nl.lijstr.platform.jooq.tables.records.ActivityRecord
@@ -91,10 +92,14 @@ class ActivityWriter(
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     fun on(event: EpisodesWatched) =
         safely("episodes") {
-            // A rewatch isn't news.
-            if (event.rewatch) return@safely
+            // A rewatch is one line per show, not every episode again.
+            if (event.rewatch) return@safely once(event.userId, REWATCH, event.titleId)
             event.episodeIds.forEach { write(event.userId, Bundling.EPISODE, event.titleId) { episodeId = it } }
         }
+
+    @TransactionalEventListener(fallbackExecution = true)
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    fun on(event: TitleRewatched) = safely("rewatch") { once(event.userId, REWATCH, event.titleId) }
 
     @TransactionalEventListener(fallbackExecution = true)
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -119,11 +124,10 @@ class ActivityWriter(
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     fun on(event: ListItemAdded) =
         safely("list item") {
-            // Personal lists stay out of the feed; a group's list is group news.
-            val group = event.groupId ?: return@safely
+            // A group's list is group news; a personal list shows like the owner's other title rows.
             write(event.userId, LIST_ITEM_ADDED, event.titleId) {
                 listId = event.listId
-                groupId = group
+                groupId = event.groupId
                 payload = payload(mapOf("listName" to event.listName))
             }
         }
@@ -188,6 +192,7 @@ class ActivityWriter(
         const val WISH = "wish"
         const val GROUP_TITLE_ADDED = "group_title_added"
         const val LIST_ITEM_ADDED = "list_item_added"
+        const val REWATCH = "rewatch"
         const val MEMBER_JOINED = "member_joined"
         private val REPEAT_WINDOW: Duration = Duration.ofDays(7)
     }
