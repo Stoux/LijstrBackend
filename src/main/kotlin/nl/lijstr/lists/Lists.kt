@@ -54,6 +54,8 @@ data class ListItem(
     val note: String?,
     val addedBy: UserRef?,
     val addedAt: OffsetDateTime,
+    /** movie or show, for the link and the badge. */
+    val kind: String,
 )
 
 data class ListDetail(
@@ -112,6 +114,21 @@ class Lists(
         return ListOverview(summaries.filter { it.owner.user != null }, summaries.filter { it.owner.group != null })
     }
 
+    /** [ownerId]'s own lists for their profile; empty unless the viewer shares a group with them. */
+    fun ofUser(
+        viewer: Long,
+        ownerId: Long,
+    ): List<ListSummary> {
+        if (ownerId != viewer && ownerId !in groups.coMemberIds(viewer)) return emptyList()
+        val records =
+            db
+                .selectFrom(LIST)
+                .where(LIST.OWNER_USER_ID.eq(ownerId))
+                .orderBy(LIST.UPDATED_AT.desc())
+                .fetch()
+        return summaries(records, viewer)
+    }
+
     /** Your own lists, then your groups' lists, each saying whether [titleId] is on it. */
     fun forTitle(
         viewer: Long,
@@ -159,6 +176,7 @@ class Lists(
                         row.note,
                         row.addedBy?.let(adders::get),
                         row.addedAt,
+                        it.kind.db,
                     )
                 }
             }
