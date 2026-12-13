@@ -43,7 +43,7 @@ data class InboxEntry(
     val more: Int,
     val title: TitleCard?,
     val episode: Ep?,
-    /** Kind specific (see m5-social.md); reply / mention also carry the comment's current `bodyMd`. */
+    /** Kind specific (see m5-social.md); reply / mention also carry `bodyMd` and what it answers, `answeredMd`. */
     val ref: Map<String, Any?>,
 )
 
@@ -166,9 +166,13 @@ class InboxController(
         refs: Map<Long, Map<String, Any?>>,
         userId: Long,
     ): Map<Long, Map<String, Any?>> {
-        val bodies = reads.comments(refs.values.mapNotNull { (it["commentId"] as? Number)?.toLong() }.toSet(), userId)
+        val ids = refs.values.mapNotNull { (it["commentId"] as? Number)?.toLong() }.toSet()
+        val bodies = reads.comments(ids, userId)
+        val answered = reads.answered(ids)
         return refs.mapValues { (_, ref) ->
-            (ref["commentId"] as? Number)?.toLong()?.let { ref + ("bodyMd" to bodies[it]?.bodyMd) } ?: ref
+            (ref["commentId"] as? Number)?.toLong()?.let {
+                ref + ("bodyMd" to bodies[it]?.bodyMd) + ("answeredMd" to answered[it])
+            } ?: ref
         }
     }
 

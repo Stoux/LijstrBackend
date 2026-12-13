@@ -162,6 +162,8 @@ class SocialIntegrationTest : IntegrationTest() {
         assertEquals(listOf(bas.id, me.id), reaction["actors"].values().map { it["id"].asLong() })
         assertEquals("😂", reaction["ref"]["emoji"].asString())
         assertEquals("Zie je dit @${kim.username}?", inbox.body["items"][2]["ref"]["bodyMd"].asString())
+        assertEquals("Top", inbox.body["items"][3]["ref"]["answeredMd"].asString())
+        assertEquals("none", with.body["items"][0]["ref"]["precision"].asString())
         assertEquals(3, inbox.body["counts"]["yours"].asInt())
         assertEquals(1, with.body["items"].size())
         assertTrue(with.body["items"][0]["ref"]["suggestionId"].isNumber)

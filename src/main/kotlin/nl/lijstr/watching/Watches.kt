@@ -55,6 +55,12 @@ data class WatchedWith(
     val userId: Long,
     val fromUserId: Long,
     val titleId: Long,
+    /** Their watch: when (null = undated) and where, for "Kim keek dit op 3 dec in de bios met jou". */
+    val at: OffsetDateTime? = null,
+    val precision: WatchPrecision = WatchPrecision.NONE,
+    val whereKind: String? = null,
+    /** watched_with or movie_night. */
+    val reason: String = Watches.WATCHED_WITH,
 )
 
 /** An open "met jou gezien" suggestion and when the other person said you watched. */
@@ -128,7 +134,7 @@ class Watches(
                 .set(WATCH_WITH.WATCH_ID, id)
                 .set(WATCH_WITH.USER_ID, other)
                 .execute()
-            suggest(other, titleId, userId, reason)
+            suggest(other, titleId, userId, reason, watch.takeIf { dated })
         }
         return id
     }
@@ -243,6 +249,7 @@ class Watches(
         titleId: Long,
         fromUserId: Long,
         reason: String,
+        source: NewWatch?,
     ) {
         val open =
             db.fetchExists(
@@ -262,7 +269,18 @@ class Watches(
                 .returning(SEEN_SUGGESTION.ID)
                 .fetchOne()
                 ?.id ?: return
-        events.publishEvent(WatchedWith(id, userId, fromUserId, titleId))
+        events.publishEvent(
+            WatchedWith(
+                id,
+                userId,
+                fromUserId,
+                titleId,
+                source?.at,
+                source?.precision ?: WatchPrecision.NONE,
+                source?.whereKind,
+                reason,
+            ),
+        )
     }
 
     /** An open "met jou gezien" suggestion of [userId], with the watch it came from. */
