@@ -92,7 +92,8 @@ class PasswordResetIntegrationTest : IntegrationTest() {
 
         assertEquals(429, fourth.status)
         assertEquals("rate_limited", fourth.errorCode())
-        assertEquals(3, mail.to(user.email).count { it.tag == "password_reset" })
+        // The mails go out in the background: wait for the three, not just the first.
+        assertEquals(3, mail.awaitTagged(user.email, "password_reset", 3).size)
     }
 
     @Test

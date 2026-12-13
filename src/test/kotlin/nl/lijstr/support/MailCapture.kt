@@ -25,6 +25,19 @@ class CapturingMailSender : MailSender {
         return to(address).lastOrNull() ?: error("No mail to $address")
     }
 
+    /** Mails to [address] tagged [tag], once [expected] arrived (or what came within the wait). */
+    fun awaitTagged(
+        address: String,
+        tag: String,
+        expected: Int,
+    ): List<OutgoingMail> {
+        val deadline = System.nanoTime() + WAIT.toNanos()
+
+        fun tagged() = to(address).filter { it.tag == tag }
+        while (tagged().size < expected && System.nanoTime() < deadline) Thread.sleep(POLL_MS)
+        return tagged()
+    }
+
     /** The first link in the last mail to [address] that contains [path]. */
     fun linkTo(
         address: String,
