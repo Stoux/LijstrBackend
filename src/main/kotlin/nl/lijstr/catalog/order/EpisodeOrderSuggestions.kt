@@ -1,11 +1,14 @@
 package nl.lijstr.catalog.order
 
+import nl.lijstr.platform.audit.AuditLog
+import nl.lijstr.platform.audit.AuditTarget
 import nl.lijstr.platform.error.ApiException
 import nl.lijstr.platform.error.ErrorCode
 import nl.lijstr.platform.jooq.Tables.EPISODE_ORDER_SUGGESTION
 import nl.lijstr.platform.jooq.tables.records.EpisodeOrderSuggestionRecord
 import org.jooq.DSLContext
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 
@@ -29,6 +32,7 @@ data class OrderSuggestion(
 class EpisodeOrderSuggestions(
     private val dsl: DSLContext,
     private val orders: EpisodeOrders,
+    private val audit: AuditLog,
 ) {
     /** The same open suggestion by the same person is returned instead of doubled. */
     fun suggest(
@@ -69,22 +73,38 @@ class EpisodeOrderSuggestions(
             .fetch()
             .map { it.toSuggestion() }
 
+    @Transactional
     fun approve(
         id: Long,
         adminId: Long,
     ): EpisodeOrder {
         val s = openOne(id)
+        val before = orders.current(s.titleId)
         val order = orders.apply(s.titleId, s.groupId)
         resolve(id, APPROVED, adminId)
+        audit.record(
+            adminId,
+            "episode_order.approve",
+            AuditTarget("title", s.titleId),
+            mapOf("groupId" to before.groupId),
+            mapOf("groupId" to order.groupId, "suggestion" to id),
+        )
         return order
     }
 
+    @Transactional
     fun reject(
         id: Long,
         adminId: Long,
     ) {
-        openOne(id)
+        val s = openOne(id)
         resolve(id, REJECTED, adminId)
+        audit.record(
+            adminId,
+            "episode_order.reject",
+            AuditTarget("title", s.titleId),
+            after = mapOf("groupId" to s.groupId, "suggestion" to id),
+        )
     }
 
     private fun openOne(id: Long): OrderSuggestion =

@@ -2,6 +2,7 @@ package nl.lijstr.admin
 
 import nl.lijstr.catalog.TitleMerges
 import nl.lijstr.identity.Permission
+import nl.lijstr.platform.jooq.Tables.AUDIT_LOG
 import nl.lijstr.platform.jooq.Tables.CONNECTION
 import nl.lijstr.platform.jooq.Tables.GROUP_TITLE
 import nl.lijstr.platform.jooq.Tables.JOB_RUN
@@ -350,6 +351,16 @@ class AdminIntegrationTest : IntegrationTest() {
         )
         assertEquals(204, api.delete("/api/v1/admin/memes/$memeId").status)
         assertEquals(400, api.post("/api/v1/admin/quotes", mapOf("quote" to " ")).status)
+        val audited = { kind: String, target: Long ->
+            db
+                .select(AUDIT_LOG.ACTION)
+                .from(AUDIT_LOG)
+                .where(AUDIT_LOG.TARGET_KIND.eq(kind), AUDIT_LOG.TARGET_ID.eq(target))
+                .orderBy(AUDIT_LOG.ID)
+                .fetch(AUDIT_LOG.ACTION)
+        }
+        assertEquals(listOf("quote.add", "quote.edit", "quote.delete"), audited("quote", id))
+        assertEquals(listOf("meme.add", "meme.edit", "meme.delete"), audited("meme", memeId))
     }
 
     @Test

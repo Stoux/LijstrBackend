@@ -6,6 +6,7 @@ import nl.lijstr.catalog.external.tmdb.TmdbEpisodeGroupEpisode
 import nl.lijstr.catalog.external.tmdb.TmdbEpisodeGroupPart
 import nl.lijstr.catalog.external.tmdb.TmdbEpisodeGroupSummary
 import nl.lijstr.identity.Permission
+import nl.lijstr.platform.jooq.Tables.AUDIT_LOG
 import nl.lijstr.platform.jooq.Tables.EPISODE
 import nl.lijstr.platform.jooq.Tables.EPISODE_ORDER_ENTRY
 import nl.lijstr.platform.jooq.Tables.SEASON
@@ -116,6 +117,10 @@ class EpisodeOrderIntegrationTest : IntegrationTest() {
         val approved = admin.post("/api/v1/admin/episode-order-suggestions/$id/approve")
         assertEquals("DVD" to "dvd", approved.body["order"].asString() to approved.body["groupId"].asString())
         assertEquals(4, db.fetchCount(EPISODE_ORDER_ENTRY, EPISODE_ORDER_ENTRY.TITLE_ID.eq(showId)))
+        assertEquals(
+            1,
+            db.fetchCount(AUDIT_LOG, AUDIT_LOG.ACTION.eq("episode_order.approve"), AUDIT_LOG.TARGET_ID.eq(showId)),
+        )
         assertEquals(404, admin.post("/api/v1/admin/episode-order-suggestions/$id/reject").status)
         assertTrue(
             admin
@@ -160,6 +165,16 @@ class EpisodeOrderIntegrationTest : IntegrationTest() {
                 .asString(),
         )
         assertEquals(0, db.fetchCount(EPISODE_ORDER_ENTRY, EPISODE_ORDER_ENTRY.TITLE_ID.eq(showId)))
+        val audited =
+            db
+                .select(AUDIT_LOG.ACTION)
+                .from(AUDIT_LOG)
+                .where(AUDIT_LOG.TARGET_ID.eq(showId), AUDIT_LOG.ACTION.like("episode_order.%"))
+                .fetch(AUDIT_LOG.ACTION)
+        assertEquals(
+            1 to 2,
+            audited.count { it == "episode_order.reject" } to audited.count { it == "episode_order.set" },
+        )
         assertEquals(
             403,
             fan.call(HttpMethod.PUT, "/api/v1/admin/shows/$showId/episode-order", mapOf("groupId" to null)).status,

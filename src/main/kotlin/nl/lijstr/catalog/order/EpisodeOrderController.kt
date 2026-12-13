@@ -12,6 +12,8 @@ import nl.lijstr.identity.CurrentUsers
 import nl.lijstr.identity.Permission
 import nl.lijstr.identity.UserDirectory
 import nl.lijstr.identity.UserRef
+import nl.lijstr.platform.audit.AuditLog
+import nl.lijstr.platform.audit.AuditTarget
 import org.springframework.http.HttpStatus
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
@@ -53,6 +55,7 @@ class EpisodeOrderController(
     private val suggestions: EpisodeOrderSuggestions,
     private val titles: CatalogTitles,
     private val users: UserDirectory,
+    private val audit: AuditLog,
 ) {
     @GetMapping("/shows/{id}/episode-groups")
     @Operation(operationId = "listEpisodeGroups", summary = "TMDB's alternative episode orders for a show")
@@ -106,8 +109,17 @@ class EpisodeOrderController(
         @PathVariable id: Long,
         @RequestBody body: SetOrderRequest,
     ): EpisodeOrder {
-        currentUsers.requirePermission(Permission.ADMIN)
-        return orders.apply(id, body.groupId)
+        val admin = currentUsers.requirePermission(Permission.ADMIN)
+        val before = orders.current(id)
+        return orders.apply(id, body.groupId).also {
+            audit.record(
+                admin.id,
+                "episode_order.set",
+                AuditTarget("title", id),
+                mapOf("groupId" to before.groupId),
+                mapOf("groupId" to it.groupId),
+            )
+        }
     }
 
     private fun views(list: List<OrderSuggestion>): List<OrderSuggestionView> {
