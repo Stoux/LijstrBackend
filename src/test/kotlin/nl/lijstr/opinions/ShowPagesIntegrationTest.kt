@@ -115,6 +115,28 @@ class ShowPagesIntegrationTest : IntegrationTest() {
     }
 
     @Test
+    fun `the iCal feed stops with the account and is throttled`() {
+        val me = viewer()
+        val token =
+            loggedIn(me)
+                .post("/api/v1/me/ical")
+                .body["url"]
+                .asString()
+                .substringAfterLast("/")
+                .removeSuffix(".ics")
+        val before = client().get("/api/v1/ical/$token.ics").status
+
+        db.execute("update app_user set deactivated_at = now() where id = ${me.id}")
+        val after = client().get("/api/v1/ical/$token.ics").status
+        // A guessed token is a 404 until the same token comes too often.
+        val hammered = (1..31).map { client().get("/api/v1/ical/vast-$token.ics").status }.toSet()
+
+        assertEquals(200, before)
+        assertEquals(404, after)
+        assertEquals(setOf(404, 429), hammered)
+    }
+
+    @Test
     fun `Up next, calendar and the iCal feed`() {
         val api = loggedIn(viewer())
         val watching = fixtures.show("Kijk ik", listOf(2, 2), 1)
