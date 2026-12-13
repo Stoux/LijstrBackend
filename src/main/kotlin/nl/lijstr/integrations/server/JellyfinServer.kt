@@ -7,7 +7,8 @@ import java.time.Instant
 class JellyfinServer(
     private val http: ServerHttp,
 ) : MediaServer {
-    constructor(baseUrl: String, apiKey: String) : this(ServerHttp(baseUrl, mapOf("X-Emby-Token" to apiKey)))
+    constructor(baseUrl: String, apiKey: String, policy: HostPolicy) :
+        this(ServerHttp(baseUrl, mapOf("X-Emby-Token" to apiKey), policy))
 
     override fun test(): ServerInfo {
         val info = http.get("/System/Info")

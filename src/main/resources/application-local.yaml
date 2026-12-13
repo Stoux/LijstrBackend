@@ -10,6 +10,9 @@ lijstr:
   jobs:
     # Catalog jobs only when asked for locally.
     enabled: ${LIJSTR_JOBS_ENABLED:false}
+  integrations:
+    # The media server is on the home network.
+    allow-private-hosts: ${LIJSTR_ALLOW_PRIVATE_HOSTS:true}
 
 server:
   address: 127.0.0.1

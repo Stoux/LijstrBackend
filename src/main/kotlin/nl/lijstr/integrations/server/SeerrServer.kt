@@ -42,7 +42,8 @@ data class SeerrRequestResult(
 class SeerrServer(
     private val http: ServerHttp,
 ) {
-    constructor(baseUrl: String, apiKey: String) : this(ServerHttp(baseUrl, mapOf("X-Api-Key" to apiKey)))
+    constructor(baseUrl: String, apiKey: String, policy: HostPolicy) :
+        this(ServerHttp(baseUrl, mapOf("X-Api-Key" to apiKey), policy))
 
     fun test(): ServerInfo {
         val status = http.get("/api/v1/status")

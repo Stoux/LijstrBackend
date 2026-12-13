@@ -10,7 +10,8 @@ import java.time.Instant
 class PlexServer(
     private val http: ServerHttp,
 ) : MediaServer {
-    constructor(baseUrl: String, apiKey: String) : this(ServerHttp(baseUrl, mapOf("X-Plex-Token" to apiKey)))
+    constructor(baseUrl: String, apiKey: String, policy: HostPolicy) :
+        this(ServerHttp(baseUrl, mapOf("X-Plex-Token" to apiKey), policy))
 
     override fun test(): ServerInfo {
         val c = http.get("/").get("MediaContainer")

@@ -1,26 +1,34 @@
 package nl.lijstr.integrations.server
 
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Component
 import java.net.URLEncoder
 
-/** Builds the client for a connection's kind. A bean, so tests can point it anywhere. */
+/**
+ * Builds the client for a connection's kind. A bean, so tests can point it anywhere. Servers on
+ * private addresses only with `lijstr.integrations.allow-private-hosts` ([HostPolicy]).
+ */
 @Component
-class Servers {
+class Servers(
+    @Value("\${lijstr.integrations.allow-private-hosts:false}") allowPrivateHosts: Boolean,
+) {
+    private val policy = HostPolicy(allowPrivateHosts)
+
     fun media(
         kind: ConnectionKind,
         baseUrl: String,
         apiKey: String,
     ): MediaServer =
         when (kind) {
-            ConnectionKind.JELLYFIN -> JellyfinServer(baseUrl, apiKey)
-            ConnectionKind.PLEX -> PlexServer(baseUrl, apiKey)
+            ConnectionKind.JELLYFIN -> JellyfinServer(baseUrl, apiKey, policy)
+            ConnectionKind.PLEX -> PlexServer(baseUrl, apiKey, policy)
             ConnectionKind.SEERR -> error("Seerr is not a media server")
         }
 
     fun seerr(
         baseUrl: String,
         apiKey: String,
-    ) = SeerrServer(baseUrl, apiKey)
+    ) = SeerrServer(baseUrl, apiKey, policy)
 
     fun test(
         kind: ConnectionKind,

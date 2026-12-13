@@ -63,6 +63,9 @@ lijstr:
     # Web push VAPID keys (base64url, raw P-256); empty turns push off.
     vapid-public: ${VAPID_PUBLIC_KEY:}
     vapid-private: ${VAPID_PRIVATE_KEY:}
+  integrations:
+    # Media servers on private or local addresses (a Lijstr on the same home network); off on a VPS.
+    allow-private-hosts: ${LIJSTR_ALLOW_PRIVATE_HOSTS:false}
   jobs:
     enabled: ${LIJSTR_JOBS_ENABLED:true}
     # Europe/Amsterdam; IMDb publishes its datasets overnight.

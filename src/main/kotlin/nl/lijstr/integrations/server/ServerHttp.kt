@@ -23,20 +23,22 @@ import java.time.Duration
 class ServerException(
     val status: Int?,
     message: String,
-    cause: Throwable,
+    cause: Throwable? = null,
 ) : ApiException(ErrorCode.CONNECTION_FAILED, message, reason = status?.toString()) {
     init {
-        initCause(cause)
+        cause?.let(::initCause)
     }
 }
 
 /**
  * JSON over HTTP to one owner's server. No retries: polls and syncs run again on schedule, and the
- * wizard wants a quick answer.
+ * wizard wants a quick answer. [policy] vets the address before every call; redirects aren't
+ * followed, so they can't lead somewhere it wouldn't allow.
  */
 class ServerHttp(
-    baseUrl: String,
+    private val baseUrl: String,
     headers: Map<String, String>,
+    private val policy: HostPolicy,
     timeout: Duration = DEFAULT_TIMEOUT,
 ) {
     private val rest =
@@ -73,7 +75,16 @@ class ServerHttp(
 
     private fun call(spec: () -> RestClient.RequestHeadersSpec<*>): JsonNode =
         try {
-            val body = spec().retrieve().body(String::class.java)
+            policy.check(baseUrl)
+            val body =
+                spec()
+                    .retrieve()
+                    .onStatus({ it.is3xxRedirection }) { _, response ->
+                        throw ServerException(
+                            response.statusCode.value(),
+                            "Server redirects; enter the address it goes to",
+                        )
+                    }.body(String::class.java)
             if (body.isNullOrBlank()) MAPPER.createObjectNode() else MAPPER.readTree(body)
         } catch (e: RestClientResponseException) {
             throw ServerException(e.statusCode.value(), "Server answered ${describe(e.statusCode)}", e)
@@ -101,7 +112,7 @@ class ServerHttp(
             HttpClient
                 .newBuilder()
                 .connectTimeout(timeout)
-                .followRedirects(HttpClient.Redirect.NORMAL)
+                .followRedirects(HttpClient.Redirect.NEVER)
                 .build()
 
         fun normalize(baseUrl: String): String = URI(baseUrl.trim()).toString().trimEnd('/')
