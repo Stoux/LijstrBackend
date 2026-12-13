@@ -8,6 +8,33 @@ import kotlin.test.assertTrue
 
 class MeIntegrationTest : IntegrationTest() {
     @Test
+    fun `welkom shows once for new and existing accounts, until it's done`() {
+        val admin = loggedIn(fixtures.admin())
+        val existing = loggedIn(fixtures.user())
+        val made =
+            admin.post(
+                "/api/v1/admin/users",
+                mapOf(
+                    "username" to "nieuwkomer",
+                    "displayName" to "Nieuw Komer",
+                    "email" to "nieuwkomer@lijstr.test",
+                    "password" to "een-lang-wachtwoord",
+                ),
+            )
+        val newcomer = client().apply { login("nieuwkomer", "een-lang-wachtwoord") }
+
+        val before = newcomer.get("/api/v1/me").body
+        val done = newcomer.post("/api/v1/me/onboarding/done", null)
+
+        assertEquals(201, made.status, "$made")
+        assertEquals("new", before["onboarding"].asString())
+        assertTrue(before["memberSince"].isString)
+        assertEquals("existing", existing.get("/api/v1/me").body["onboarding"].asString())
+        assertEquals("done", done.body["onboarding"].asString())
+        assertEquals("done", newcomer.get("/api/v1/me").body["onboarding"].asString())
+    }
+
+    @Test
     fun `me needs a login`() {
         val response = client().get("/api/v1/me")
 

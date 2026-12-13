@@ -61,6 +61,14 @@ class MeController(
     @Operation(operationId = "getMe", summary = "The logged-in user")
     fun me(): Me = meService.me(currentUsers.require().id)
 
+    @PostMapping("/me/onboarding/done")
+    @Operation(operationId = "finishOnboarding", summary = "Through Welkom: it doesn't come back")
+    fun finishOnboarding(): Me {
+        val userId = currentUsers.require().id
+        users.finishOnboarding(userId)
+        return meService.me(userId)
+    }
+
     @PatchMapping("/me")
     @Transactional
     @Operation(operationId = "updateMe", summary = "Change your own profile")

@@ -1,5 +1,7 @@
 package nl.lijstr.identity
 
+import java.time.OffsetDateTime
+
 /** The logged-in user, as `GET /me` and every login flow return it. */
 data class Me(
     val id: Long,
@@ -13,4 +15,8 @@ data class Me(
     val groups: List<GroupRef>,
     val hasPassword: Boolean,
     val passkeyCount: Int,
+    /** Welkom: `new` (invite-made, not through it), `existing` (imported or older, hasn't seen it), `done`. */
+    val onboarding: String,
+    /** When the account was made (imported ones keep their old date). */
+    val memberSince: OffsetDateTime,
 )

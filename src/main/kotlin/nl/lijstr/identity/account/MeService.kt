@@ -28,6 +28,8 @@ class MeService(
             groups = groups.groupsOf(userId),
             hasPassword = user.passwordHash != null,
             passkeyCount = users.passkeyCount(userId),
+            onboarding = user.onboarding,
+            memberSince = user.createdAt,
         )
     }
 }

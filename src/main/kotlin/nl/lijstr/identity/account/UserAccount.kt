@@ -14,6 +14,8 @@ data class UserAccount(
     val createdAt: OffsetDateTime,
     val lastSeenAt: OffsetDateTime?,
     val deactivatedAt: OffsetDateTime?,
+    /** new, existing or done. */
+    val onboarding: String = "done",
 ) {
     val active: Boolean get() = deactivatedAt == null
 }

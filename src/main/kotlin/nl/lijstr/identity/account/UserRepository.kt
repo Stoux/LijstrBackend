@@ -82,6 +82,8 @@ class UserRepository(
                 .set(APP_USER.EMAIL, account.email)
                 .set(APP_USER.PASSWORD_HASH, account.passwordHash)
                 .set(APP_USER.UI_LANG, account.uiLang)
+                // Accounts made here (invites, admin) start at Welkom; imported ones come in as existing.
+                .set(APP_USER.ONBOARDING, "new")
                 .returning(APP_USER.ID)
                 .fetchOne()!!
                 .id
@@ -206,7 +208,20 @@ class UserRepository(
             createdAt = createdAt,
             lastSeenAt = lastSeenAt,
             deactivatedAt = deactivatedAt,
+            onboarding = onboarding,
         )
+
+    fun finishOnboarding(id: Long) {
+        db
+            .update(APP_USER)
+            .set(APP_USER.ONBOARDING, DONE)
+            .where(APP_USER.ID.eq(id))
+            .execute()
+    }
+
+    private companion object {
+        const val DONE = "done"
+    }
 }
 
 data class NewAccount(
