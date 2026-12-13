@@ -10,6 +10,7 @@ import nl.lijstr.identity.CurrentUsers
 import nl.lijstr.identity.UserGroupsLookup
 import nl.lijstr.opinions.calculation.Answer
 import nl.lijstr.platform.error.ApiException
+import nl.lijstr.platform.error.ApiFieldError
 import nl.lijstr.platform.error.ErrorCode
 import nl.lijstr.watching.NewWatch
 import nl.lijstr.watching.WatchPrecision
@@ -88,7 +89,7 @@ class MyTitleController(
     ): MyTitle {
         val user = currentUsers.require().id
         val rating = body.rating?.let { RatingInput(it.s, it.review, it.spoiler, it.visibility) }
-        return myTitles.log(user, id, LogEntry(body.mode, rating, body.watch?.toNew(user)))
+        return myTitles.log(user, id, LogEntry(body.mode, rating, body.watch?.toNew(user, "watch.")))
     }
 
     @PatchMapping("/watches/{id}")
@@ -113,8 +114,15 @@ class MyTitleController(
         @PathVariable token: String,
     ): MyTitle = myTitles.undo(currentUsers.require().id, token)
 
-    // "With whom" only names people you share a group with.
-    private fun WatchRequest.toNew(userId: Long): NewWatch {
+    // "With whom" only names people you share a group with. A dated precision needs its date.
+    private fun WatchRequest.toNew(
+        userId: Long,
+        path: String = "",
+    ): NewWatch {
+        if (precision != WatchPrecision.NONE && at == null) {
+            val error = ApiFieldError("${path}at", "required", "A ${precision.code} watch needs at")
+            throw ApiException(ErrorCode.VALIDATION_FAILED, "Invalid request", fieldErrors = listOf(error))
+        }
         val allowed = groups.coMemberIds(userId)
         if (!allowed.containsAll(
                 with,

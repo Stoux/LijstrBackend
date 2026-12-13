@@ -8,6 +8,37 @@ import kotlin.test.assertTrue
 
 class MyTitleIntegrationTest : IntegrationTest() {
     @Test
+    fun `a dated watch without its date is refused, not stored undated`() {
+        val me = loggedIn(fixtures.user())
+        val film = fixtures.movie()
+
+        val log =
+            me.post(
+                "/api/v1/titles/$film/log",
+                mapOf(
+                    "mode" to "unchanged",
+                    "watch" to mapOf("precision" to "exact"),
+                ),
+            )
+        val undated =
+            me.post(
+                "/api/v1/titles/$film/log",
+                mapOf(
+                    "mode" to "unchanged",
+                    "watch" to mapOf("precision" to "none"),
+                ),
+            )
+        val watchId = undated.body["watches"][0]["id"].asLong()
+        val patch = me.patch("/api/v1/watches/$watchId", mapOf("precision" to "month"))
+
+        assertEquals(400, log.status)
+        assertEquals("validation_failed", log.errorCode())
+        assertEquals("watch.at", log.body["fieldErrors"][0]["field"].asString())
+        assertEquals("at", patch.body["fieldErrors"][0]["field"].asString())
+        assertEquals(1, me.get("/api/v1/titles/$film/me").body["watches"].size())
+    }
+
+    @Test
     fun `answering yes logs an undated watch and clears wil zien`() {
         val me = loggedIn(fixtures.user())
         val film = fixtures.movie()

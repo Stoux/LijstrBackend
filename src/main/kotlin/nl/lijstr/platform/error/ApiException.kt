@@ -10,4 +10,6 @@ open class ApiException(
     val reason: String? = null,
     /** `title_merged`: the id to go to instead. */
     val redirect: Long? = null,
+    /** `validation_failed` from a check bean validation can't express (fields depending on each other). */
+    val fieldErrors: List<ApiFieldError>? = null,
 ) : RuntimeException(message ?: errorCode.title)
