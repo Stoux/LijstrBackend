@@ -1,8 +1,10 @@
 package nl.lijstr.lists
 
+import nl.lijstr.identity.Permission
 import nl.lijstr.support.IntegrationTest
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class ListIntegrationTest : IntegrationTest() {
     @Test
@@ -91,5 +93,24 @@ class ListIntegrationTest : IntegrationTest() {
         assertEquals(listOf(true, false), lists.map { it["onList"].asBoolean() })
         assertEquals(slug, lists[1]["group"]["slug"].asString())
         assertEquals(0, client().get("/api/v1/titles/$film").body["myLists"].size())
+    }
+
+    @Test
+    fun `the show page says which of your lists hold the show`() {
+        val me = fixtures.user(permissions = setOf(Permission.SHOWS))
+        val show = fixtures.show("Lijstserie")
+        val api = loggedIn(me)
+        val own = api.post("/api/v1/lists", mapOf("name" to "Series")).body["list"]["id"].asLong()
+        api.post("/api/v1/lists/$own/items", mapOf("titleId" to show.id))
+
+        val lists =
+            api
+                .get("/api/v1/shows/${show.id}")
+                .body["myLists"]
+                .values()
+                .toList()
+
+        assertEquals(listOf(own), lists.map { it["id"].asLong() })
+        assertTrue(lists[0]["onList"].asBoolean())
     }
 }
