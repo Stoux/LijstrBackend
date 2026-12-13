@@ -8,6 +8,7 @@ import jakarta.validation.constraints.Pattern
 import nl.lijstr.groups.permission.ViewedGroup
 import nl.lijstr.groups.permission.VisibilityService
 import nl.lijstr.identity.CurrentUsers
+import nl.lijstr.identity.Permission
 import nl.lijstr.identity.UserDirectory
 import nl.lijstr.opinions.calculation.Answer
 import nl.lijstr.opinions.langFor
@@ -114,28 +115,28 @@ class SeriesController(
     fun checkin(
         @PathVariable id: Long,
         @RequestBody(required = false) body: CheckinRequest?,
-    ): CheckinResult = writes.checkin(currentUsers.require().id, id, body?.at, body?.run ?: false)
+    ): CheckinResult = writes.checkin(writer(), id, body?.at, body?.run ?: false)
 
     @PutMapping("/episodes/{id}/opinion")
     @Operation(operationId = "setEpisodeOpinion", summary = "Number and/or thumb; overwrites, nulls clear")
     fun opinion(
         @PathVariable id: Long,
         @RequestBody body: EpisodeOpinionRequest,
-    ): MyEpisode = writes.opinion(currentUsers.require().id, id, body.s, body.t)
+    ): MyEpisode = writes.opinion(writer(), id, body.s, body.t)
 
     @PutMapping("/episodes/{id}/reactions/{emoji}")
     @Operation(operationId = "addEpisodeReaction")
     fun react(
         @PathVariable id: Long,
         @PathVariable emoji: String,
-    ): MyEpisode = writes.react(currentUsers.require().id, id, emoji, on = true)
+    ): MyEpisode = writes.react(writer(), id, emoji, on = true)
 
     @DeleteMapping("/episodes/{id}/reactions/{emoji}")
     @Operation(operationId = "removeEpisodeReaction")
     fun unreact(
         @PathVariable id: Long,
         @PathVariable emoji: String,
-    ): MyEpisode = writes.react(currentUsers.require().id, id, emoji, on = false)
+    ): MyEpisode = writes.react(writer(), id, emoji, on = false)
 
     @PutMapping("/shows/{id}/seasons")
     @Operation(
@@ -147,7 +148,7 @@ class SeriesController(
         @Valid @RequestBody body: SeasonsRequest,
     ): MyShow =
         writes.seasons(
-            currentUsers.require().id,
+            writer(),
             id,
             body.a,
             body.states.map {
@@ -172,7 +173,7 @@ class SeriesController(
         @Valid @RequestBody body: ShowLogRequest,
     ): MyShow {
         val rating = body.rating?.let { RatingInput(it.s, it.review, it.spoiler, it.visibility) }
-        return writes.log(currentUsers.require().id, id, body.season, body.mode, rating, body.stop)
+        return writes.log(writer(), id, body.season, body.mode, rating, body.stop)
     }
 
     @PutMapping("/shows/{id}/settings")
@@ -180,31 +181,34 @@ class SeriesController(
     fun settings(
         @PathVariable id: Long,
         @Valid @RequestBody body: ShowSettingsRequest,
-    ): MyShow = writes.settings(currentUsers.require().id, id, body.status, body.includeSpecials)
+    ): MyShow = writes.settings(writer(), id, body.status, body.includeSpecials)
 
     @PostMapping("/shows/{id}/rewatch")
     @Operation(operationId = "startRewatch", summary = "Opnieuw kijken: a run with its own progress; 409 when one runs")
     fun startRewatch(
         @PathVariable id: Long,
-    ): MyShow = writes.startRun(currentUsers.require().id, id)
+    ): MyShow = writes.startRun(writer(), id)
 
     @DeleteMapping("/shows/{id}/rewatch")
     @Operation(operationId = "stopRewatch", summary = "Ends the run; the first run's progress stays")
     fun stopRewatch(
         @PathVariable id: Long,
-    ): MyShow = writes.stopRun(currentUsers.require().id, id)
+    ): MyShow = writes.stopRun(writer(), id)
 
     @PostMapping("/shows/undo/{token}")
     @Operation(operationId = "undoShow", summary = "Takes back a season-state or log write")
     fun undo(
         @PathVariable token: String,
-    ): MyShow = writes.undo(currentUsers.require().id, token)
+    ): MyShow = writes.undo(writer(), token)
 
     private fun group(
         viewer: Long?,
         slug: String,
     ): ViewedGroup =
         visibility.visibleGroup(viewer, slug)?.takeIf { it.showsEnabled } ?: throw ApiException(ErrorCode.NOT_FOUND)
+
+    /** Writing about shows needs the shows permission; reading doesn't. */
+    private fun writer(): Long = currentUsers.requirePermission(Permission.SHOWS).id
 
     private companion object {
         const val NOT_MODIFIED = 304
