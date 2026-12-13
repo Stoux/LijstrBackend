@@ -58,6 +58,15 @@ class SseHub {
         }
     }
 
+    /** Ends one stream (its login ended). */
+    fun close(
+        topic: String,
+        emitter: SseEmitter,
+    ) {
+        drop(topic, emitter)
+        emitter.complete()
+    }
+
     @Scheduled(fixedDelayString = "\${lijstr.sse.heartbeat:PT20S}")
     fun heartbeat() {
         topics.forEach { (topic, streams) ->

@@ -34,6 +34,7 @@ data class SessionInfo(
 class SessionController(
     private val sessions: FindByIndexNameSessionRepository<*>,
     private val currentUsers: CurrentUsers,
+    private val sessionLogin: SessionLogin,
 ) {
     @GetMapping("/me/sessions")
     @Operation(operationId = "mySessions", summary = "Where you're logged in, this browser first, then most recent")
@@ -58,7 +59,7 @@ class SessionController(
         @PathVariable id: String,
     ): ResponseEntity<Unit> {
         val session = mine().keys.firstOrNull { handle(it) == id } ?: throw ApiException(ErrorCode.NOT_FOUND)
-        sessions.deleteById(session)
+        sessionLogin.endSession(currentUsers.require().username, session)
         return ResponseEntity.noContent().build()
     }
 

@@ -2,8 +2,10 @@ package nl.lijstr.identity.auth
 
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
+import nl.lijstr.identity.SessionsEnded
 import nl.lijstr.identity.account.UserAccount
 import nl.lijstr.identity.account.UserRepository
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
 import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.security.web.context.SecurityContextRepository
@@ -26,6 +28,7 @@ class SessionLogin(
     private val users: UserRepository,
     private val sessions: FindByIndexNameSessionRepository<*>,
     private val clock: Clock,
+    private val events: ApplicationEventPublisher,
 ) {
     fun logIn(
         user: UserAccount,
@@ -76,9 +79,11 @@ class SessionLogin(
         request: HttpServletRequest,
         response: HttpServletResponse,
     ) {
+        val username = SecurityContextHolder.getContext().authentication?.name
         request.getSession(false)?.invalidate()
         SecurityContextHolder.clearContext()
         csrfTokens.saveToken(null, request, response)
+        username?.let(::ended)
     }
 
     /** After a password change: everywhere else is logged out, this browser stays in. */
@@ -92,10 +97,26 @@ class SessionLogin(
             .keys
             .filter { it != current }
             .forEach(sessions::deleteById)
+        ended(username)
     }
 
     fun endAllSessions(username: String) {
         sessions.findByPrincipalName(username).keys.forEach(sessions::deleteById)
+        ended(username)
+    }
+
+    /** Ends one of [username]'s sessions (Settings › Account). */
+    fun endSession(
+        username: String,
+        sessionId: String,
+    ) {
+        sessions.deleteById(sessionId)
+        ended(username)
+    }
+
+    /** Live streams of ended sessions close right away instead of at the next sweep. */
+    private fun ended(username: String) {
+        users.findByUsername(username)?.let { events.publishEvent(SessionsEnded(it.id)) }
     }
 
     companion object {

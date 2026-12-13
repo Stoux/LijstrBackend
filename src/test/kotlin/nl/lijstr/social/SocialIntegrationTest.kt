@@ -283,4 +283,32 @@ class SocialIntegrationTest : IntegrationTest() {
             )
         assertEquals("push_off", api.put("/api/v1/me/push-subscriptions", subscription).body["reason"].asString())
     }
+
+    @Test
+    fun `the user stream ends with the login`() {
+        val me = fixtures.user()
+        val kim = fixtures.user()
+        fixtures.group(members = arrayOf(me, kim))
+        val api = loggedIn(me)
+        val stream = api.stream("/api/v1/me/stream")
+        loggedIn(kim).post(
+            "/api/v1/titles/${fixtures.movie("Voor")}/log",
+            mapOf(
+                "mode" to "new",
+                "rating" to mapOf("s" to 8.0),
+            ),
+        )
+
+        api.post("/api/v1/auth/logout")
+        loggedIn(kim).post(
+            "/api/v1/titles/${fixtures.movie("Na")}/log",
+            mapOf(
+                "mode" to "new",
+                "rating" to mapOf("s" to 8.0),
+            ),
+        )
+
+        val text = stream.contentAsString
+        assertEquals(1, Regex("event:feed").findAll(text).count(), text)
+    }
 }
