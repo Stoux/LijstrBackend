@@ -87,9 +87,10 @@ jobs:
             ghcr.io/stoux/lijstr-backend:${{ github.sha }}
 
   # Waits for approval on the `production` environment, so v3 only goes live when Leon says so.
+  # Off until the repo variable DEPLOY_ENABLED is "true" (set once the VPS and secrets exist).
   deploy:
     needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/v3'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/v3' && vars.DEPLOY_ENABLED == 'true'
     uses: ./.github/workflows/deploy.yml
     with:
       tag: ${{ github.sha }}
