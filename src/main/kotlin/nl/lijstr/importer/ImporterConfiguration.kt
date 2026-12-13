@@ -31,6 +31,8 @@ data class ImportProperties(
     /** Fetch every movie from TMDB again, also the ones already in the catalog. */
     val refreshCatalog: Boolean = false,
     val parallelism: Int = 16,
+    /** Only match and fetch the films, no user data (pre-warming production before cutover). */
+    val catalogOnly: Boolean = false,
     /** The 2014 PHP site's dump, loaded into its own MySQL database (same user and password). */
     val site2014Url: String = "jdbc:mysql://127.0.0.1:3306/lijstr2014",
     /** 2014 table prefix (the person) to Lijstr user id; people not in here are skipped. */
@@ -59,6 +61,7 @@ class ImporterConfiguration {
             store = ImportStore(dsl) { mapper.writeValueAsString(it) },
             dsl = dsl,
             reportDir = properties.reportDir,
+            catalogOnly = properties.catalogOnly,
         )
     }
 

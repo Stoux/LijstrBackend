@@ -17,6 +17,7 @@ import nl.lijstr.platform.jooq.Tables.APP_USER
 import nl.lijstr.platform.jooq.Tables.GROUP_TITLE
 import nl.lijstr.platform.jooq.Tables.LIST
 import nl.lijstr.platform.jooq.Tables.RATING
+import nl.lijstr.platform.jooq.Tables.TITLE
 import nl.lijstr.platform.jooq.Tables.TITLE_STATE
 import nl.lijstr.platform.jooq.Tables.TITLE_TEXT
 import nl.lijstr.platform.jooq.Tables.UNMATCHED_TITLE
@@ -55,6 +56,27 @@ class LegacyImporterTest(
     @Autowired private val sync: CatalogSync,
     @Autowired private val dsl: DSLContext,
 ) {
+    @Test
+    @Order(0)
+    fun `catalog only fills the catalog under the old ids and writes no user data`() {
+        val prewarm =
+            LegacyImporter(
+                dump = { LegacyDump(mysql.jdbcUrl, mysql.username, mysql.password).read() },
+                matcher = MovieMatcher(sync, dsl, refresh = false, parallelism = 2),
+                store = ImportStore(dsl) { "{}" },
+                dsl = dsl,
+                reportDir = reportDir,
+                catalogOnly = true,
+            )
+        val report = prewarm.run()
+
+        assertTrue(report.clean)
+        assertTrue(report.match.titles.isNotEmpty())
+        assertEquals(report.match.titles.size, dsl.fetchCount(TITLE, TITLE.ID.`in`(report.match.titles.values)))
+        assertEquals(0, dsl.fetchCount(APP_USER))
+        assertEquals(0, dsl.fetchCount(UNMATCHED_TITLE))
+    }
+
     @Test
     @Order(1)
     fun `imports the fixture dump and reads every count back`() {
