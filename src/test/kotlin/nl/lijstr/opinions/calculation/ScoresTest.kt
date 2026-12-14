@@ -64,7 +64,14 @@ class VerdictTest {
     fun `bands by mean`() {
         assertEquals(VerdictKind.LOVED, Verdicts.of(mapOf(1L to 8.0, 2L to 8.6)).kind)
         assertEquals(VerdictKind.SOLID, Verdicts.of(mapOf(1L to 6.5, 2L to 7.0)).kind)
-        assertEquals(VerdictKind.AVOID, Verdicts.of(mapOf(1L to 5.0, 2L to 6.0)).kind)
+        assertEquals(VerdictKind.SOLID, Verdicts.of(mapOf(1L to 5.8, 2L to 6.2)).kind)
+        assertEquals(VerdictKind.AVOID, Verdicts.of(mapOf(1L to 5.5, 2L to 6.0)).kind)
+    }
+
+    @Test
+    fun `a spread of 3 is split, just under it isn't`() {
+        assertEquals(VerdictKind.SPLIT, Verdicts.of(mapOf(1L to 5.0, 2L to 8.0)).kind)
+        assertEquals(VerdictKind.SOLID, Verdicts.of(mapOf(1L to 5.1, 2L to 8.0)).kind)
     }
 }
 

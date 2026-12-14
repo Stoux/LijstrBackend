@@ -4,13 +4,13 @@ enum class VerdictKind {
     /** Nobody of your reviewers scored it. */
     NONE,
 
-    /** Spread (max − min) ≥ 3.5: "Verdeeld". */
+    /** Spread (max − min) ≥ 3: "Verdeeld". */
     SPLIT,
 
     /** Mean ≥ 8: "Unaniem goed". */
     LOVED,
 
-    /** Mean ≥ 6.5: "Degelijk". */
+    /** Mean ≥ 6: "Degelijk". */
     SOLID,
 
     /** Below that: "Afrader". */
@@ -28,13 +28,16 @@ data class Verdict(
     val youVsThem: Double?,
 )
 
-/** The verdict line over your reviewers' latest scores (calculations.md §9, films). */
+/**
+ * The verdict line over your reviewers' latest scores (calculations.md §9, films). Tuned on the
+ * real scores (median 6.9): 3 / 8 / 6 gives ~5 % Verdeeld, ~7 % Unaniem goed, ~22 % Afrader.
+ */
 object Verdicts {
-    const val SPLIT_SPREAD = 3.5
+    const val SPLIT_SPREAD = 3.0
     const val FAN = 8.0
     const val DISLIKE = 6.0
     const val LOVED = 8.0
-    const val SOLID = 6.5
+    const val SOLID = 6.0
 
     fun of(
         scores: Map<Long, Double>,
