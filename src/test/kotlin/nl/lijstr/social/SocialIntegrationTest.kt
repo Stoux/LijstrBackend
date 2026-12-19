@@ -1,5 +1,6 @@
 package nl.lijstr.social
 
+import nl.lijstr.support.ApiClient
 import nl.lijstr.support.IntegrationTest
 import org.junit.jupiter.api.Test
 import tools.jackson.databind.node.ObjectNode
@@ -45,6 +46,54 @@ class SocialIntegrationTest : IntegrationTest() {
         assertEquals(2, summary.body["week"]["ratings"].asInt())
         assertEquals(1, summary.body["counts"]["added"].asInt())
         assertEquals(404, loggedIn(stranger).get("/api/v1/feed?group=$slug").status)
+    }
+
+    @Test
+    fun `outsiders of a public group get ratings, public reviews and added titles of public profiles only`() {
+        val kim = fixtures.user(profilePublic = true)
+        val closed = fixtures.user()
+        val (_, slug) = fixtures.group(public = true, members = arrayOf(kim, closed))
+        val open = fixtures.movie("Open film")
+        val inside = fixtures.movie("Besloten film")
+        val wish = fixtures.movie("Wensfilm")
+        val kimApi = loggedIn(kim)
+
+        fun log(
+            api: ApiClient,
+            film: Long,
+            rating: Map<String, Any>,
+        ) = api.post("/api/v1/titles/$film/log", mapOf("mode" to "new", "rating" to rating))
+        log(kimApi, open, mapOf("s" to 8.0, "review" to "Voor iedereen", "visibility" to "public"))
+        log(kimApi, inside, mapOf("s" to 6.0, "review" to "Alleen voor leden", "visibility" to "members"))
+        log(kimApi, wish, mapOf("review" to "Zonder cijfer, voor leden", "visibility" to "members"))
+        log(loggedIn(closed), open, mapOf("s" to 3.0))
+        kimApi.post("/api/v1/titles/$open/comments", mapOf("bodyMd" to "Eens", "onUser" to kim.id))
+        kimApi.put("/api/v1/titles/${fixtures.movie("Nog te zien")}/state", mapOf("w" to true))
+        kimApi.post("/api/v1/groups/$slug/titles/$wish", null)
+
+        val visitor = client().init().get("/api/v1/feed?group=$slug")
+        val outsider = loggedIn(fixtures.user()).get("/api/v1/feed?group=$slug")
+        val comments = client().init().get("/api/v1/feed?group=$slug&types=comments")
+        val summary = client().init().get("/api/v1/feed/summary?group=$slug")
+
+        listOf(visitor, outsider).forEach { feed ->
+            assertEquals(200, feed.status, "$feed")
+            val items = feed.body["items"].values().toList()
+            assertEquals(listOf("group_title_added", "rating", "review"), items.map { it["kind"].asString() })
+            assertTrue(items.all { it["actor"]["id"].asLong() == kim.id })
+            assertFalse(items[1]["rating"].has("review"))
+            assertEquals("Voor iedereen", items[2]["rating"]["review"].asString())
+            assertTrue(items.all { it["replies"].asInt() == 0 })
+            assertFalse("voor leden" in "$feed")
+        }
+        assertEquals(0, comments.body["items"].size())
+        val counts = summary.body["counts"]
+        assertEquals(listOf(1, 1, 1), listOf("ratings", "reviews", "added").map { counts[it].asInt() })
+        assertEquals(3, counts.size())
+        assertEquals(0, summary.body["week"]["comments"].asInt())
+        assertEquals(401, client().init().get("/api/v1/feed").status)
+        assertEquals(401, client().init().get("/api/v1/feed?group=$slug&reviewers=pins").status)
+        assertEquals(3, loggedIn(closed).get("/api/v1/feed?group=$slug&types=reviews").body["items"].size())
     }
 
     @Test

@@ -38,6 +38,8 @@ data class VisibleRows(
     val last: Cursor?,
     /** The groups read, for group news. */
     val groups: Map<Long, GroupRef> = emptyMap(),
+    /** Read by someone outside the group: members-only text stays out. */
+    val outsider: Boolean = false,
 )
 
 /** Which slice of the feed: older than [before], newer than [since], by [actors] only (reviewer pins). */
@@ -62,7 +64,7 @@ class FeedRows(
      * title in any of them; group news shows for each of those groups.
      */
     fun read(
-        viewer: Long,
+        viewer: Long?,
         groups: List<ViewedGroup>,
         kinds: Set<String>,
         window: FeedWindow,
@@ -124,6 +126,7 @@ class FeedRows(
             titles,
             rows.lastOrNull()?.let { Cursor(it.at, it.id) }.takeIf { rows.size == limit },
             byId.mapValues { it.value.ref },
+            outsider = groups.any { !it.member },
         )
     }
 
@@ -146,6 +149,9 @@ class FeedRows(
                 "lists" to setOf("list_item_added"),
                 "members" to setOf("member_joined"),
             )
+
+        /** What a public group's feed shows to outsiders: no comments, and not who watches what when. */
+        val PUBLIC_KINDS: Set<String> = listOf("ratings", "reviews", "added").flatMap(TYPES::getValue).toSet()
 
         fun kinds(types: Collection<String>?): Set<String> =
             types?.takeIf { it.isNotEmpty() }?.flatMap { TYPES[it].orEmpty() }?.toSet()

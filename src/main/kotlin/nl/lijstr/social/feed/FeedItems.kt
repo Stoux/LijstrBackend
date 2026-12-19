@@ -103,7 +103,7 @@ class FeedItems(
     private val json: JsonMapper,
 ) {
     fun of(
-        viewer: Long,
+        viewer: Long?,
         visible: VisibleRows,
     ): List<FeedItem> {
         val rows = visible.rows.associateBy { it.id }
@@ -121,7 +121,35 @@ class FeedItems(
                 gated = reads.gated(viewer, visible.rows.mapNotNull { spot(it, seasons[it.id]) }),
                 groups = visible.groups,
             )
-        return groups.mapNotNull { group -> item(group, rows, context) }
+        val items = groups.mapNotNull { group -> item(group, rows, context) }
+        return if (visible.outsider) items.mapNotNull { forOutsider(it, context.ratings) } else items
+    }
+
+    /** A members-only review is just its score, and nothing at all without one. Reply counts stay inside. */
+    private fun forOutsider(
+        item: FeedItem,
+        ratings: Map<Long, RatingBrief>,
+    ): FeedItem? {
+        val children = item.bundle?.children?.mapNotNull { forOutsider(it, ratings) }
+        val open = item.copy(replies = 0, bundle = children?.let { item.bundle.copy(children = it) })
+        val rating = item.rating
+        return when {
+            rating == null || ratings[rating.id]?.visibility == PUBLIC -> {
+                open
+            }
+
+            rating.s == null -> {
+                null
+            }
+
+            else -> {
+                open.copy(
+                    kind = if (item.kind == REVIEW) RATING else item.kind,
+                    rating = rating.copy(review = null, spoiler = false),
+                    reactions = emptyList(),
+                )
+            }
+        }
     }
 
     private fun item(
@@ -199,6 +227,9 @@ class FeedItems(
 
     companion object {
         const val EPISODES = "episodes"
+        private const val PUBLIC = "public"
+        private const val REVIEW = "review"
+        private const val RATING = "rating"
         val AMSTERDAM: ZoneId = ZoneId.of("Europe/Amsterdam")
 
         fun card(meta: FilmMeta) =

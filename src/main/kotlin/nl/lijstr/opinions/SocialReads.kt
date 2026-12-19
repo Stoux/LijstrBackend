@@ -30,6 +30,8 @@ data class RatingBrief(
     val prev: Double?,
     val replies: Int,
     val reactions: List<Reaction>,
+    /** `public` or `members`: who may read the review. */
+    val visibility: String,
 )
 
 /** A comment as the feed shows it; [bodyMd] null once deleted or hidden. */
@@ -142,6 +144,7 @@ class SocialReads(
                     prev?.score?.toDouble(),
                     replies[r.id] ?: 0,
                     reactions[r.id].orEmpty(),
+                    r.visibility,
                 )
         }
     }
@@ -204,19 +207,19 @@ class SocialReads(
             }.toMap()
     }
 
-    /** The spots past [viewer]'s progress: an unseen episode, or a season not fully seen. */
+    /** The spots past [viewer]'s progress: an unseen episode, or a season not fully seen. No viewer = all of them. */
     fun gated(
-        viewer: Long,
+        viewer: Long?,
         spots: Collection<Spot>,
     ): Set<Spot> {
         val shows = spots.filter { it.season != null || it.episodeId != null }.map { it.titleId }.toSet()
         if (shows.isEmpty()) return emptySet()
         val facts = progress.facts(shows)
-        val people = progress.of(listOf(viewer), shows)
+        val people = viewer?.let { progress.of(listOf(it), shows).mapKeys { (key, _) -> key.second } }.orEmpty()
         val today = progress.today()
         val seen =
             shows.associateWith { id ->
-                people[viewer to id]?.let { Progresses.seenIds(facts.getValue(id), it.viewing) }.orEmpty()
+                people[id]?.let { Progresses.seenIds(facts.getValue(id), it.viewing) }.orEmpty()
             }
         return spots
             .filter { spot ->
