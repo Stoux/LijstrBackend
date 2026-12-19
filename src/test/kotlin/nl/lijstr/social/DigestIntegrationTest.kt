@@ -28,7 +28,10 @@ class DigestIntegrationTest : IntegrationTest() {
         val quiet = fixtures.user()
         val (groupId, _) = fixtures.group(members = arrayOf(me, kim))
         val films = (1..5).map { fixtures.movie("Digestfilm $it", 2020, 7.0, null, groupId) }
-        val mine = fixtures.movie("Mijn film")
+        val mine = fixtures.movie("Mijn \"film\"")
+        db.execute("update title set poster_path = '/poster$mine.jpg' where id = $mine")
+        // one film without a poster: it drops out of the strip
+        films.drop(1).forEach { db.execute("update title set poster_path = '/poster$it.jpg' where id = $it") }
         db.execute("insert into meme_quote (quote) values ('Elke dag een film is ook een dieet.')")
         val today = LocalDate.now(clock.withZone(ZoneId.of("Europe/Amsterdam")))
         listOf(me, quiet).forEach {
@@ -55,13 +58,18 @@ class DigestIntegrationTest : IntegrationTest() {
         assertEquals("Je Lijstr van de afgelopen week", mail.subject)
         listOf(
             "Op jouw dingen",
-            "reageerde bij Mijn film",
+            "reageerde bij Mijn \"film\"",
             "Je loopt achter",
             "5 films",
             "Bij je groep",
             "gaf Digestfilm",
             "dieet",
         ).forEach { assertTrue(it in mail.text, "$it in ${mail.text}") }
+        val html = mail.html
+        assertTrue("""<img src="https://image.tmdb.org/t/p/w92/poster$mine.jpg" alt="Mijn &quot;film&quot;"""" in html)
+        films.drop(1).forEach { assertTrue("https://image.tmdb.org/t/p/w154/poster$it.jpg" in html, html) }
+        assertEquals(4, Regex("/w154/").findAll(html).count())
+        assertTrue("image.tmdb.org" !in mail.text)
         assertTrue(mails.to(quiet.email).isEmpty(), mails.to(quiet.email).joinToString { it.text })
         val preview = loggedIn(me).get("/api/v1/me/digest/preview")
         assertEquals("Je Lijstr van de afgelopen week", preview.body["subject"].asString())

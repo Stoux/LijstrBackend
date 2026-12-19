@@ -1,17 +1,24 @@
 package nl.lijstr.social.digest
 
 import nl.lijstr.catalog.Catalog
+import nl.lijstr.catalog.FilmMeta
 import nl.lijstr.catalog.Lang
 import nl.lijstr.groups.permission.VisibilityService
 import nl.lijstr.identity.SocialSettings
 import nl.lijstr.identity.UserDirectory
 import nl.lijstr.identity.UserGroupsLookup
+import nl.lijstr.opinions.Behind
 import nl.lijstr.opinions.SocialReads
 import nl.lijstr.platform.LijstrProperties
 import nl.lijstr.platform.jooq.Tables.MEME_QUOTE
+import nl.lijstr.platform.mail.MailBlock
 import nl.lijstr.platform.mail.MailButton
 import nl.lijstr.platform.mail.MailContent
+import nl.lijstr.platform.mail.MailImage
 import nl.lijstr.platform.mail.MailLayout
+import nl.lijstr.platform.mail.MailRow
+import nl.lijstr.platform.mail.MailStrip
+import nl.lijstr.platform.mail.MailText
 import nl.lijstr.social.calculation.DigestInterval
 import nl.lijstr.social.calculation.DigestSchedule
 import nl.lijstr.social.calculation.DigestSection
@@ -82,13 +89,13 @@ class DigestBuilder(
         val body =
             sections.flatMap { section ->
                 when (section) {
-                    DigestSection.YOURS -> listOf(texts.yoursHeading) + yours
-                    DigestSection.BEHIND -> listOf(texts.behindHeading, texts.behind(behind?.open ?: 0))
-                    DigestSection.GROUP -> listOf(texts.groupHeading) + group
-                    DigestSection.SERIES -> listOf(texts.series(series))
+                    DigestSection.YOURS -> listOf(MailText(texts.yoursHeading)) + yours
+                    DigestSection.BEHIND -> behind?.let { behind(userId, it, texts) }.orEmpty()
+                    DigestSection.GROUP -> listOf(MailText(texts.groupHeading)) + group
+                    DigestSection.SERIES -> listOf(MailText(texts.series(series)))
                 }
             }
-        val paragraphs = listOf(texts.since(day)) + body.ifEmpty { listOf(texts.quiet) }
+        val blocks = listOf(MailText(texts.since(day))) + body.ifEmpty { listOf(MailText(texts.quiet)) }
         val name =
             users
                 .refs(listOf(userId))
@@ -98,7 +105,7 @@ class DigestBuilder(
         val content =
             MailContent(
                 heading = texts.hello(name),
-                paragraphs = paragraphs,
+                blocks = blocks,
                 button = MailButton(texts.button, properties.publicUrl.resolve("/inbox").toString()),
                 footnote = quote(),
             )
@@ -106,11 +113,22 @@ class DigestBuilder(
         return DigestMail(subject, MailLayout.html(content), MailLayout.text(content), sections.isEmpty())
     }
 
+    private fun behind(
+        userId: Long,
+        behind: Behind,
+        texts: DigestTexts,
+    ): List<MailBlock> {
+        val titles = titles(userId, behind.titleIds)
+        val posters = behind.titleIds.mapNotNull { id -> titles[id]?.let { poster(it.poster, it.title, STRIP_SIZE) } }
+        return listOf(MailText(texts.behindHeading), MailText(texts.behind(behind.open))) +
+            listOfNotNull(MailStrip(posters).takeIf { posters.isNotEmpty() })
+    }
+
     private fun yours(
         userId: Long,
         since: OffsetDateTime,
         texts: DigestTexts,
-    ): List<String> {
+    ): List<MailBlock> {
         val records =
             inbox.forDigest(userId, since).filter {
                 InboxKind.of(it.kind)?.section in
@@ -138,21 +156,19 @@ class DigestBuilder(
                         ?.let(actors::get)
                         ?.displayName
                         .orEmpty()
-                texts.yours(
-                    kind,
-                    actor,
-                    record.titleId?.let(titles::get).orEmpty(),
-                    inbox.refOf(record)["emoji"] as? String,
-                )
+                val title = record.titleId?.let(titles::get)
+                texts
+                    .yours(kind, actor, title?.title.orEmpty(), inbox.refOf(record)["emoji"] as? String)
+                    ?.let { MailRow(it, poster(title?.poster, title?.title)) }
             }
-        return lines + listOfNotNull(texts.more(records.size - LINES).takeIf { records.size > LINES })
+        return lines + listOfNotNull(MailText(texts.more(records.size - LINES)).takeIf { records.size > LINES })
     }
 
     private fun group(
         userId: Long,
         since: OffsetDateTime,
         texts: DigestTexts,
-    ): List<String> {
+    ): List<MailBlock> {
         val lang = Lang.of(users.uiLang(userId))
         val mine =
             groups.groupsOf(userId).mapNotNull {
@@ -172,7 +188,8 @@ class DigestBuilder(
                     GROUP_ROWS,
                     lang,
                 ).rows.size
-        return highlights.map { texts.highlight(it) } + listOfNotNull(texts.added(added).takeIf { added > 0 })
+        return highlights.map { MailRow(texts.highlight(it), poster(it.title?.poster, it.title?.title)) } +
+            listOfNotNull(MailText(texts.added(added)).takeIf { added > 0 })
     }
 
     private fun series(
@@ -183,10 +200,7 @@ class DigestBuilder(
         val counts = reads.newEpisodes(userId, since.atZoneSameInstant(AMSTERDAM).toLocalDate())
         val names = titles(userId, counts.keys, if (en) Lang.EN else Lang.NL)
         return counts.entries.sortedByDescending { it.value }.take(SHOWS).mapNotNull { (id, n) ->
-            names[id]?.let {
-                it to
-                    n
-            }
+            names[id]?.let { it.title to n }
         }
     }
 
@@ -194,7 +208,13 @@ class DigestBuilder(
         userId: Long,
         ids: Collection<Long>,
         lang: Lang = Lang.of(users.uiLang(userId)),
-    ): Map<Long, String> = catalog.listMeta(ids.toSet(), lang).titles.mapValues { it.value.title }
+    ): Map<Long, FilmMeta> = catalog.listMeta(ids.toSet(), lang).titles
+
+    private fun poster(
+        path: String?,
+        title: String?,
+        size: String = ROW_SIZE,
+    ): MailImage? = path?.let { MailImage("$TMDB_IMAGES/$size$it", title.orEmpty()) }
 
     private fun quote(): String? =
         db
@@ -209,6 +229,11 @@ class DigestBuilder(
         val AMSTERDAM: ZoneId = ZoneId.of("Europe/Amsterdam")
         val HIGHLIGHT_KINDS = setOf("rating", "season_rating", "review", "show_finished", "show_started")
         const val GROUP_TITLE_ADDED = "group_title_added"
+
+        // Twice the size they're shown at, for sharp screens.
+        const val TMDB_IMAGES = "https://image.tmdb.org/t/p"
+        const val ROW_SIZE = "w92"
+        const val STRIP_SIZE = "w154"
         const val POSTERS = 6
         const val LINES = 5
         const val SHOWS = 3
