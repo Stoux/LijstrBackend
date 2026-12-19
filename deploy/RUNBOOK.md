@@ -185,6 +185,10 @@ From `build-plan.md`. Old URLs (step 7) and the old API host (step 8) are alread
   ```
   Then section 6: final dump, `dc stop backend`, `--lijstr.import.run=true`, the 2014 run,
   `dc start backend`. Check the report and a few accounts in the app.
+
+  The old site had no series permission, so the import only gives `movies`. Turn on Series per
+  person in Admin → Users; until then they get "geen toegang" on Series and don't see their 2014
+  hints.
 - [ ] **7. Old URLs.** Built into `web`; after step 8 spot-check:
   ```sh
   for p in /movies/1 /movies /outstanding /collections /dashboard /dashboard/login; do
