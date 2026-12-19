@@ -31,6 +31,23 @@ data class ImportHint(
 class ImportHints(
     private val db: DSLContext,
 ) {
+    /** Per title who had seen it according to the import. */
+    fun seenBy(
+        userIds: Collection<Long>,
+        titleIds: Collection<Long>,
+    ): Map<Long, Set<Long>> =
+        if (titleIds.isEmpty()) {
+            emptyMap()
+        } else {
+            db
+                .selectDistinct(IMPORT_HINT.TITLE_ID, IMPORT_HINT.USER_ID)
+                .from(IMPORT_HINT)
+                .where(IMPORT_HINT.TITLE_ID.`in`(titleIds), IMPORT_HINT.USER_ID.`in`(userIds))
+                .and(IMPORT_HINT.SEEN.eq("yes"))
+                .fetchGroups(IMPORT_HINT.TITLE_ID, IMPORT_HINT.USER_ID)
+                .mapValues { it.value.toSet() }
+        }
+
     fun of(
         userId: Long,
         titleIds: Collection<Long>,

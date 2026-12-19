@@ -53,4 +53,41 @@ class ImportHintIntegrationTest : IntegrationTest() {
         )
         assertEquals("upto", open.values().single { it["id"].asLong() == show.id }["hint"]["progress"].asString())
     }
+
+    @Test
+    fun `openstaand lists the series someone saw in 2014, until they or you answer`() {
+        val both = setOf(Permission.MOVIES, Permission.SHOWS)
+        val me = fixtures.user(permissions = both)
+        val kim = fixtures.user(permissions = both)
+        val gone = fixtures.user(permissions = both)
+        val (groupId, slug) = fixtures.group(members = arrayOf(me, kim))
+
+        fun show(
+            name: String,
+            vararg lines: Pair<Long, String>,
+        ) = fixtures.show(name, listOf(3), 0, 0, "ended", groupId).id.also { id ->
+            lines.forEach { (user, seen) ->
+                db.execute(
+                    "insert into import_hint (user_id, title_id, source, seen) " +
+                        "values ($user, $id, 'site_2014', '$seen')",
+                )
+            }
+        }
+        val both2014 = show("Allebei", me.id to "yes", kim.id to "yes")
+        val onlyMe = show("Alleen ik", me.id to "yes", kim.id to "no")
+        val kimChanged = show("Toch niet", kim.id to "yes")
+        val answered = show("Al ingevuld", me.id to "yes", kim.id to "yes")
+        show("Niemand", me.id to "no", kim.id to "no")
+        show("Oud-lid", gone.id to "yes")
+        loggedIn(kim).put("/api/v1/titles/$kimChanged/state", mapOf("a" to "no"))
+        val api = loggedIn(me)
+        api.put("/api/v1/titles/$answered/state", mapOf("a" to "unsure"))
+
+        val open = api.get("/api/v1/groups/$slug/outstanding").body["shows"]
+
+        assertEquals(
+            listOf(both2014 to 1, onlyMe to 0),
+            open.values().map { it["id"].asLong() to it["seenBy"].asInt() },
+        )
+    }
 }

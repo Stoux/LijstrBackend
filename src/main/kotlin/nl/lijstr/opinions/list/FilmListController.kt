@@ -53,7 +53,7 @@ data class OutstandingView(
     val forYou: List<OpenEntry>,
     val noScore: List<OpenEntry>,
     val notSeen: List<OpenEntry>,
-    /** Shows on the group list you haven't answered that someone you see has seen; groupAvg absent. */
+    /** Shows on the group list you haven't answered that someone saw, now or in 2014; groupAvg absent. */
     val shows: List<OpenEntry> = emptyList(),
 )
 
