@@ -166,8 +166,9 @@ class YearReviewCalcTest {
         assertEquals(YirGroupFavourite(1, 8.5, 3), g.favourite)
         assertEquals(YirGroupDivisive(2, UserScore(1, 3.0), UserScore(2, 9.5)), g.divisive)
         val awards = g.awards!!
-        assertEquals(UserValue(1, 4.3), awards.strictest)
-        assertEquals(UserValue(2, 9.3), awards.kindest)
+        // three scores each: too few to call anyone strict or kind
+        assertNull(awards.strictest)
+        assertNull(awards.kindest)
         assertEquals(1L, awards.mostFilms!!.userId)
         assertEquals(UserValue(2, 1.0), awards.binger)
         assertEquals(UserValue(1, 2.0), awards.mostReviews)
@@ -179,5 +180,40 @@ class YearReviewCalcTest {
         val none = GroupYearCalc.group(2010, group, emptyMap())
         assertNull(none.totals)
         assertNull(none.awards)
+    }
+
+    @Test
+    fun `strictest and kindest need 10 scores in the year, and two people`() {
+        val titles = (1L..10L).toList()
+
+        fun scores(
+            user: Long,
+            value: Double,
+            n: Int,
+        ) = titles.take(n).map { score(it, value, "2026-02-01", user = user) }
+
+        fun facts(scores: List<ScoreFact>) =
+            GroupFacts(
+                memberIds = listOf(1, 2, 3),
+                scores = scores,
+                watches = emptyList(),
+                listed = titles.toSet(),
+                imdb = emptyMap(),
+                match = { _, _ -> null },
+            )
+
+        val three =
+            GroupYearCalc.group(
+                2026,
+                facts(scores(1, 5.0, 10) + scores(2, 8.0, 10) + scores(3, 2.0, 9)),
+                emptyMap(),
+            )
+        val awards = three.awards!!
+        assertEquals(UserValue(1, 5.0), awards.strictest)
+        assertEquals(UserValue(2, 8.0), awards.kindest)
+
+        val alone = GroupYearCalc.group(2026, facts(scores(1, 5.0, 10) + scores(2, 8.0, 9)), emptyMap())
+        assertNull(alone.awards?.strictest)
+        assertNull(alone.awards?.kindest)
     }
 }

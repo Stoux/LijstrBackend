@@ -2,6 +2,9 @@ package nl.lijstr.stats.calculation
 
 /** The group's Year in Review cards (calculations.md §11): only listed titles and shared members. */
 object GroupYearCalc {
+    /** Scores in the year to compete for strictest / kindest (Leon, 14 Dec: 10, not 20 or 3). */
+    const val MIN_JUDGE_SCORES = 10
+
     fun group(
         year: Int,
         facts: GroupFacts,
@@ -48,11 +51,14 @@ object GroupYearCalc {
         old: Boolean,
         reviews: Map<Long, Int>,
     ): YirAwards? {
+        // Strictest and kindest only compare people with enough scores that year, and need two of them.
         val means =
-            memberIds.mapNotNull { u ->
-                val mine = scores.filter { it.userId == u }
-                if (mine.size < YearReviewCalc.MIN_OTHERS) null else UserValue(u, mine.map { it.score }.mean1()!!)
-            }
+            memberIds
+                .mapNotNull { u ->
+                    val mine = scores.filter { it.userId == u }
+                    if (mine.size < MIN_JUDGE_SCORES) null else UserValue(u, mine.map { it.score }.mean1()!!)
+                }.takeIf { it.size >= 2 }
+                .orEmpty()
         val films = memberIds.map { u -> UserValue(u, filmsOf(u, scores, watches, old).toDouble()) }
         val episodes =
             memberIds.map { u ->
