@@ -18,6 +18,7 @@ class TmdbClient(
     private val apiKey: String,
 ) {
     private val searchCache: Cache<String, TmdbPage<TmdbListItem>> = liveCache()
+    private val peopleCache: Cache<String, TmdbPage<TmdbPersonHit>> = liveCache()
     private val personCache: Cache<String, TmdbPerson> = liveCache()
     private val groupListCache: Cache<Long, List<TmdbEpisodeGroupSummary>> = liveCache()
     private val groupCache: Cache<String, TmdbEpisodeGroup> = liveCache()
@@ -97,6 +98,21 @@ class TmdbClient(
                     .queryParam("query", query.trim())
                     .queryParam("language", language)
                     .queryParam("page", page)
+                    .build()
+            } ?: TmdbPage()
+        }
+
+    /** Actors, directors and other crew by name, most popular first, cached. */
+    fun searchPeople(
+        query: String,
+        language: String,
+    ): TmdbPage<TmdbPersonHit> =
+        peopleCache.get("$language|${query.trim().lowercase()}") {
+            call {
+                it
+                    .path("/search/person")
+                    .queryParam("query", query.trim())
+                    .queryParam("language", language)
                     .build()
             } ?: TmdbPage()
         }

@@ -109,6 +109,24 @@ interface ProviderArrivals {
     ): Map<Long, ProviderArrival>
 }
 
+/** Actors, directors and other crew by name, live from TMDB (cached); empty while TMDB is off. */
+interface PeopleSearch {
+    fun people(
+        query: String,
+        lang: Lang,
+    ): List<PersonCard>
+}
+
+data class PersonCard(
+    val tmdbId: Long,
+    val name: String,
+    val profile: String?,
+    /** TMDB's department, lowercase: acting, directing, writing... */
+    val department: String?,
+    /** A few titles people know them from. */
+    val knownFor: List<String>,
+)
+
 /** Published after a sync or job changed catalog data of these titles (lists cache on it). */
 data class TitlesRefreshed(
     val titleIds: Set<Long>,

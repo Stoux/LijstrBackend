@@ -90,6 +90,30 @@ class ProfileSearchIntegrationTest : IntegrationTest() {
     }
 
     @Test
+    fun `people search finds users you can see, without case and accents`() {
+        val me = fixtures.user("Zoekmans Zelf")
+        val member = fixtures.user("Zoë Zoekmans")
+        val open = fixtures.user("Open Zoekmans", profilePublic = true)
+        val closed = fixtures.user("Dichte Zoekmans")
+        val stranger = fixtures.user("Vreemde Zoekmans", profilePublic = true)
+        val gone = fixtures.user("Weg Zoekmans", deactivated = true)
+        fixtures.group(members = arrayOf(me, member, gone))
+        fixtures.group(public = true, members = arrayOf(open, closed))
+        fixtures.group(members = arrayOf(stranger))
+        val api = loggedIn(me)
+
+        val found = api.get("/api/v1/search/people?q=zoekMANS")
+        val accent = api.get("/api/v1/search/people?q=zoe zoek")
+
+        assertEquals(200, found.status, "$found")
+        assertEquals(listOf(open.id, me.id, member.id), found.body["users"].values().map { it["id"].asLong() })
+        assertEquals(listOf(member.id), accent.body["users"].values().map { it["id"].asLong() })
+        assertEquals(0, found.body["people"].size())
+        assertEquals("bad_query", api.get("/api/v1/search/people?q=z").body["reason"].asString())
+        assertEquals(401, client().init().get("/api/v1/search/people?q=zoekmans").status)
+    }
+
+    @Test
     fun `verwacht voor jou is the group's films you haven't seen, best first`() {
         val me = fixtures.user()
         val kim = fixtures.user()

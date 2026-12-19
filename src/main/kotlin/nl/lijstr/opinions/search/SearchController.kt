@@ -94,12 +94,7 @@ class SearchController(
         @RequestParam(required = false, defaultValue = "movie") kind: String,
     ): SearchResult {
         val viewer = currentUsers.require().id
-        val query = q.trim()
-        if (query.length !in
-            MIN_QUERY..MAX_QUERY
-        ) {
-            throw ApiException(ErrorCode.BAD_REQUEST, "Query 2-100 characters", "bad_query")
-        }
+        val query = searchQuery(q)
         val lang = users.langFor(viewer)
         val titleKind = kindOf(kind)
         val local =
@@ -158,9 +153,14 @@ class SearchController(
     private fun kindOf(kind: String): TitleKind =
         TitleKind.entries.firstOrNull { it.db == kind }
             ?: throw ApiException(ErrorCode.BAD_REQUEST, "movie or show", "bad_kind")
-
-    private companion object {
-        const val MIN_QUERY = 2
-        const val MAX_QUERY = 100
-    }
 }
+
+private const val MIN_QUERY = 2
+private const val MAX_QUERY = 100
+
+internal fun searchQuery(q: String): String =
+    q.trim().also {
+        if (it.length !in MIN_QUERY..MAX_QUERY) {
+            throw ApiException(ErrorCode.BAD_REQUEST, "Query 2-100 characters", "bad_query")
+        }
+    }

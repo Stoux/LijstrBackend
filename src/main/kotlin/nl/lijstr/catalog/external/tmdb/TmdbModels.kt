@@ -27,6 +27,16 @@ data class TmdbListItem(
     val job: String? = null,
 )
 
+data class TmdbPersonHit(
+    val id: Long,
+    val name: String,
+    val profilePath: String? = null,
+    /** "Acting", "Directing", "Writing"... */
+    val knownForDepartment: String? = null,
+    val knownFor: List<TmdbListItem> = emptyList(),
+    val adult: Boolean? = null,
+)
+
 data class TmdbPage<T>(
     val page: Int = 1,
     val totalPages: Int = 1,

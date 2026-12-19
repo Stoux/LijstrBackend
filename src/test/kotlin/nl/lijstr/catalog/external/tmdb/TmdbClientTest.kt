@@ -1,8 +1,11 @@
 package nl.lijstr.catalog.external.tmdb
 
+import nl.lijstr.catalog.Lang
+import nl.lijstr.catalog.PersonCard
 import nl.lijstr.catalog.external.ExternalApiConfiguration
 import nl.lijstr.catalog.external.MockedApi
 import nl.lijstr.catalog.external.fixture
+import nl.lijstr.catalog.read.PeopleSearchService
 import org.hamcrest.Matchers.startsWith
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -133,6 +136,30 @@ class TmdbClientTest {
 
         assertEquals("Another Round", first.results.first().title)
         assertEquals(first, second)
+        mock.server.verify()
+    }
+
+    @Test
+    fun `people search is cached and leaves adult out`() {
+        val body =
+            """{"page":1,"total_pages":1,"results":[
+            {"id":1,"name":"Ada Regisseur","known_for_department":"Directing","profile_path":"/ada.jpg",
+             "known_for":[{"id":5,"media_type":"movie","title":"Zeemist"},{"id":6,"media_type":"tv","name":"Havenlicht"}]},
+            {"id":2,"name":"Iemand Anders","adult":true}]}"""
+        mock.server
+            .expect(once(), requestTo(startsWith("https://tmdb.test/3/search/person?")))
+            .andExpect(queryParam("language", TmdbClient.NL))
+            .andRespond(withSuccess(body, MediaType.APPLICATION_JSON))
+        val search = PeopleSearchService(client)
+
+        val people = search.people("Ada", Lang.NL)
+
+        assertEquals(
+            listOf(PersonCard(1, "Ada Regisseur", "/ada.jpg", "directing", listOf("Zeemist", "Havenlicht"))),
+            people,
+        )
+        assertEquals(people, search.people(" ada ", Lang.NL))
+        assertEquals(emptyList(), PeopleSearchService(TmdbClient(mock.api, "")).people("Ada", Lang.NL))
         mock.server.verify()
     }
 
