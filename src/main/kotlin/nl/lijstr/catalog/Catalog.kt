@@ -88,6 +88,18 @@ interface Catalog {
     }
 }
 
+/** Single facts by id in one query, for callers that don't need whole cards (listMeta builds those). */
+interface TitleBasics {
+    /** Film or series; unknown ids are left out. */
+    fun kinds(ids: Collection<Long>): Map<Long, TitleKind>
+
+    /** The films among [ids]. */
+    fun movies(ids: Collection<Long>): Set<Long> = kinds(ids).filterValues { it == TitleKind.MOVIE }.keys
+
+    /** IMDb rating; titles without one are left out. */
+    fun imdb(ids: Collection<Long>): Map<Long, Double>
+}
+
 /** When titles showed up on NL providers, for "Nieuw op NL-diensten". */
 interface ProviderArrivals {
     /** Of [ids]: the latest NL streaming provider (flatrate or free) each showed up on after [since]. */

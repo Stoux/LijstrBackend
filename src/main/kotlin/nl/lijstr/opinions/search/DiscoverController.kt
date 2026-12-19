@@ -7,6 +7,7 @@ import nl.lijstr.catalog.Catalog
 import nl.lijstr.catalog.FilmMeta
 import nl.lijstr.catalog.ProviderArrivals
 import nl.lijstr.catalog.Shelf
+import nl.lijstr.catalog.TitleBasics
 import nl.lijstr.catalog.TitleKind
 import nl.lijstr.groups.GroupLists
 import nl.lijstr.identity.CurrentUsers
@@ -15,6 +16,7 @@ import nl.lijstr.identity.UserGroupsLookup
 import nl.lijstr.opinions.calculation.Answer
 import nl.lijstr.opinions.langFor
 import nl.lijstr.opinions.list.GroupOpinionReads
+import nl.lijstr.opinions.taste.Taste
 import nl.lijstr.platform.error.ApiException
 import nl.lijstr.platform.error.ErrorCode
 import org.springframework.web.bind.annotation.GetMapping
@@ -40,6 +42,8 @@ class DiscoverController(
     private val opinions: GroupOpinionReads,
     private val marks: HitMarks,
     private val arrivals: ProviderArrivals,
+    private val basics: TitleBasics,
+    private val taste: Taste,
     private val clock: Clock,
 ) {
     @GetMapping("/discover/films")
@@ -90,45 +94,55 @@ class DiscoverController(
     private fun expected(
         viewer: Long,
         kind: TitleKind,
-    ): List<TitleHit> =
-        marks
-            .mark(viewer, unseen(viewer, kind).values.map { it.hit() })
+    ): List<TitleHit> {
+        // Cards only for the top: every score at or above the 20th, so ties still sort by title.
+        val scores = taste.expected(viewer, unseen(viewer, kind)).filterValues { it != null }
+        val cutoff = scores.values.sortedByDescending { it }.getOrNull(SHELF_SIZE - 1)
+        val top = if (cutoff == null) scores.keys else scores.filterValues { it!! >= cutoff }.keys
+        return marks
+            .mark(viewer, cards(viewer, top).values.map { it.hit() })
             .filter { it.expected != null }
             .sortedWith(compareByDescending<TitleHit> { it.expected }.thenBy { it.title })
             .take(SHELF_SIZE)
+    }
 
     /** Nieuw op NL-diensten: of those, what showed up on an NL streaming service lately, newest first. */
     private fun newOnProviders(
         viewer: Long,
         kind: TitleKind,
     ): List<TitleHit> {
-        val meta = unseen(viewer, kind)
         val since = OffsetDateTime.now(clock).minus(NEW_WINDOW)
-        val hits =
+        val newest =
             arrivals
-                .since(meta.keys, since)
+                .since(unseen(viewer, kind), since)
                 .entries
                 .sortedByDescending { it.value.at }
                 .take(SHELF_SIZE)
-                .mapNotNull { (id, arrival) -> meta[id]?.hit()?.copy(newOn = arrival.provider) }
+        val meta = cards(viewer, newest.map { it.key })
+        val hits = newest.mapNotNull { (id, arrival) -> meta[id]?.hit()?.copy(newOn = arrival.provider) }
         return marks.mark(viewer, hits)
     }
 
-    /** The titles on your groups' lists you haven't seen. */
+    /** The titles of [kind] on your groups' lists you haven't seen. */
     private fun unseen(
         viewer: Long,
         kind: TitleKind,
-    ): Map<Long, FilmMeta> {
-        val listed = groups.groupsOf(viewer).flatMap { g -> groupLists.titles(g.id).map { it.titleId } }.toSet()
-        val meta = catalog.listMeta(listed, users.langFor(viewer)).titles.filterValues { it.kind == kind }
+    ): Set<Long> {
+        val listed = groups.groupsOf(viewer).flatMap { g -> groupLists.titles(g.id).map { it.titleId } }
+        val ofKind = basics.kinds(listed).filterValues { it == kind }.keys
         val seen =
             opinions
-                .read(meta.keys, listOf(viewer), membersOnly = true)
+                .read(ofKind, listOf(viewer), membersOnly = true)
                 .ops
                 .filterValues { ops -> ops.any { it.a == Answer.YES } }
                 .keys
-        return meta - seen
+        return ofKind - seen
     }
+
+    private fun cards(
+        viewer: Long,
+        ids: Collection<Long>,
+    ): Map<Long, FilmMeta> = catalog.listMeta(ids, users.langFor(viewer)).titles
 
     private fun FilmMeta.hit() = TitleHit(id, null, kind.db, title, subtitle, year, poster, imdb?.toDouble())
 

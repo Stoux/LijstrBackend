@@ -2,9 +2,7 @@ package nl.lijstr.opinions.taste
 
 import com.github.benmanes.caffeine.cache.Cache
 import com.github.benmanes.caffeine.cache.Caffeine
-import nl.lijstr.catalog.Catalog
-import nl.lijstr.catalog.Lang
-import nl.lijstr.catalog.TitleKind
+import nl.lijstr.catalog.TitleBasics
 import nl.lijstr.groups.GroupLists
 import nl.lijstr.groups.permission.ContentKind
 import nl.lijstr.groups.permission.VisibilityService
@@ -32,7 +30,7 @@ class Taste(
     private val groups: UserGroupsLookup,
     private val groupLists: GroupLists,
     private val visibility: VisibilityService,
-    private val catalog: Catalog,
+    private val basics: TitleBasics,
 ) {
     private val scoreCache: Cache<Long, Map<Long, Double>> =
         Caffeine
@@ -54,12 +52,7 @@ class Taste(
     ): Map<Long, Double?> {
         if (titleIds.isEmpty()) return emptyMap()
         val mine = scores(viewer)
-        val imdbAll =
-            catalog
-                .listMeta(mine.keys + titleIds, Lang.EN)
-                .titles
-                .mapNotNull { (id, meta) -> meta.imdb?.let { id to it.toDouble() } }
-                .toMap()
+        val imdbAll = basics.imdb(mine.keys + titleIds)
         val habits =
             Habits(
                 mean = if (mine.isEmpty()) 0.0 else mine.values.average(),
@@ -89,12 +82,7 @@ class Taste(
     /** Latest film scores (no shows), for Vergelijk and the profile's "% eens met jou". */
     fun filmScores(userId: Long): Map<Long, Double> {
         val all = scores(userId)
-        val films =
-            catalog
-                .listMeta(all.keys, Lang.EN)
-                .titles
-                .filterValues { it.kind == TitleKind.MOVIE }
-                .keys
+        val films = basics.movies(all.keys)
         return all.filterKeys { it in films }
     }
 

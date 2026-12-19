@@ -2,8 +2,8 @@ package nl.lijstr.opinions.list
 
 import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.tags.Tag
-import nl.lijstr.catalog.Catalog
 import nl.lijstr.catalog.Lang
+import nl.lijstr.catalog.TitleBasics
 import nl.lijstr.catalog.TitleKind
 import nl.lijstr.groups.GroupLists
 import nl.lijstr.groups.permission.VisibilityService
@@ -30,7 +30,7 @@ class GroupCountsController(
     private val films: FilmLists,
     private val groupLists: GroupLists,
     private val visibility: VisibilityService,
-    private val catalog: Catalog,
+    private val basics: TitleBasics,
     private val currentUsers: CurrentUsers,
 ) {
     @GetMapping("/groups/{slug}/counts")
@@ -44,12 +44,7 @@ class GroupCountsController(
         val titleIds = groupLists.titles(group.ref.id).map { it.titleId }
         val shows =
             if (group.showsEnabled) {
-                catalog
-                    .listMeta(
-                        titleIds,
-                        Lang.EN,
-                    ).titles.values
-                    .count { it.kind == TitleKind.SHOW }
+                basics.kinds(titleIds).values.count { it == TitleKind.SHOW }
             } else {
                 0
             }

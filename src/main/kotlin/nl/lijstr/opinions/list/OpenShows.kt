@@ -1,7 +1,6 @@
 package nl.lijstr.opinions.list
 
-import nl.lijstr.catalog.Catalog
-import nl.lijstr.catalog.Lang
+import nl.lijstr.catalog.TitleBasics
 import nl.lijstr.catalog.TitleKind
 import nl.lijstr.groups.GroupLists
 import nl.lijstr.groups.permission.ContentKind
@@ -16,7 +15,7 @@ class OpenShows(
     private val groupLists: GroupLists,
     private val visibility: VisibilityService,
     private val opinions: GroupOpinionReads,
-    private val catalog: Catalog,
+    private val basics: TitleBasics,
 ) {
     fun of(
         group: ViewedGroup,
@@ -24,12 +23,7 @@ class OpenShows(
     ): List<OpenEntry> {
         if (!group.showsEnabled) return emptyList()
         val listed = groupLists.titles(group.ref.id).map { it.titleId }
-        val shows =
-            catalog
-                .listMeta(listed, Lang.EN)
-                .titles
-                .filterValues { it.kind == TitleKind.SHOW }
-                .keys
+        val shows = basics.kinds(listed).filterValues { it == TitleKind.SHOW }.keys
         val others = visibility.visibleOwners(viewer, ContentKind.SHOWS, group.ref.id) - viewer
         val ops = opinions.read(shows, others + viewer, membersOnly = group.member).ops
         return shows
