@@ -42,7 +42,9 @@ import org.springframework.test.context.DynamicPropertySource
 import org.testcontainers.mysql.MySQLContainer
 import java.math.BigDecimal
 import java.nio.file.Files
+import java.time.Duration
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -110,6 +112,20 @@ class LegacyImporterTest(
 
     @Test
     @Order(2)
+    fun `a dump that lost its emoji isn't clean`() {
+        val data = LegacyDump(mysql.jdbcUrl, mysql.username, mysql.password).read()
+        val lost = data.copy(ratings = data.ratings.map { it.copy(comment = it.comment?.replace("😭", "?")) })
+
+        assertFalse(ImportReport.emojiLost(data))
+        assertTrue(ImportReport.emojiLost(lost))
+        val match = MatchResult(emptyMap(), emptyList(), emptyList(), 0, 0)
+        val report = ImportReport(Duration.ZERO, 0, match, emptyList(), emptyList(), emptyMap(), emojiLost = true)
+        assertFalse(report.clean)
+        assertTrue("utf8mb4" in report.summary())
+    }
+
+    @Test
+    @Order(2)
     fun `maps users and their settings`() {
         val anna = dsl.selectFrom(APP_USER).where(APP_USER.ID.eq(1)).fetchSingle()
         assertEquals("anna", anna.username)
@@ -162,6 +178,7 @@ class LegacyImporterTest(
         assertEquals(BigDecimal("6.5"), annaOn10[0].score)
         assertEquals(annaOn10[1].createdAt, annaOn10[0].supersededAt)
         assertEquals("public", annaOn10[1].visibility)
+        assertEquals("Nog steeds goed 😭", annaOn10[1].review)
         val whyNot = dsl.selectFrom(RATING).where(RATING.USER_ID.eq(1), RATING.TITLE_ID.eq(11)).fetchSingle()
         assertNull(whyNot.score)
         assertEquals("Te eng", whyNot.review)

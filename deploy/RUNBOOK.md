@@ -109,8 +109,10 @@ The importer is the backend image under the `import` profile, run once with `dc 
 old MySQL dump from a throwaway MySQL container on the `app` network.
 
 ```sh
-# the old site's live database, dumped without printing its password
-docker exec <old mysql container> sh -c 'exec mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" --single-transaction lijstr' | gzip > lijstr-old.sql.gz
+# the old site's live database, dumped without printing its password. Keep utf8mb4: mysqldump's
+# default writes every emoji as `?`, for good
+docker exec <old mysql container> sh -c 'exec mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" --default-character-set=utf8mb4 --single-transaction lijstr' | gzip > lijstr-old.sql.gz
+gunzip -c lijstr-old.sql.gz | head -20 | grep 'SET NAMES'     # must say utf8mb4
 
 # a throwaway MySQL with that dump (and the 2014 one as `lijstr2014`)
 IMPORT_PW=$(openssl rand -hex 16)
@@ -140,7 +142,7 @@ lijstr_import --lijstr.import.run=true --lijstr.import.catalog-only=true
 ```
 
 **Final user import** (cutover step 6): wipes and rebuilds all user data from the dump, the catalog
-stays. Exit code 0 means the report is clean. Then the 2014 series on top (one
+stays. Exit code 0 means the report is clean (a dump without a single emoji isn't). Then the 2014 series on top (one
 `--lijstr.import.site2014-people.<2014 table prefix>=<user id>` per person, people not listed are
 skipped):
 
@@ -165,7 +167,7 @@ From `build-plan.md`. Old URLs (step 7) and the old API host (step 8) are alread
 
 - [ ] **1. Ready.** All milestones done, gates green in both repos, the latest commits deployed
   with `deploy.sh` on the temporary host (sections 1 and 3).
-- [ ] **2. Dry run locally.** Fresh dump of the live site, import into a scratch database, report
+- [ ] **2. Dry run locally.** Fresh dump of the live site (the command in section 6), import into a scratch database, report
   clean:
   ```sh
   LIJSTR_DB_URL=jdbc:postgresql://127.0.0.1:5432/lijstr_v3_dryrun ./gradlew bootRun \

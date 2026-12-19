@@ -76,7 +76,7 @@ insert into movie (id, created, dutch_title, imdb_id, title, year, added_by_id) 
 insert into movie_rating (id, created, last_modified, comment, latest, rating, seen, user_id, movie_id) values
     -- anna: yes + score + review on 10, with an older score; no on 11 with a "why not"; yes without score on 13
     (1, '2017-02-09 14:00:00', '2017-02-09 14:00:00', null, 0, 6.5, 0, 1, 10),
-    (2, '2017-02-09 14:00:00', '2019-03-03 22:00:00', 'Nog steeds goed', 1, 7.5, 0, 1, 10),
+    (2, '2017-02-09 14:00:00', '2019-03-03 22:00:00', 'Nog steeds goed 😭', 1, 7.5, 0, 1, 10),
     (3, '2017-03-01 21:00:00', '2017-03-01 21:00:00', 'Te eng', 1, null, 1, 1, 11),
     (4, '2020-04-01 21:00:00', '2020-04-01 21:00:00', null, 1, 8.0, 0, 1, 13),
     -- bram: unsure on 10, history without score or review, blank comment; yes on 12 after a no

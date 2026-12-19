@@ -31,15 +31,18 @@ data class ImportReport(
     val checks: List<CountCheck>,
     val users: List<UserLine>,
     val skipped: Map<String, Int>,
+    /** No emoji anywhere in the old reviews and comments: mysqldump wrote them as `?` (see [NO_EMOJI]). */
+    val emojiLost: Boolean = false,
 ) {
-    val clean: Boolean get() = checks.all { it.ok } && users.all { it.ok }
+    val clean: Boolean get() = checks.all { it.ok } && users.all { it.ok } && !emojiLost
 
     /** Aggregates only, safe for logs. */
     fun summary(): String =
         "Import ${if (clean) "clean" else "NOT clean"} in ${duration.toSeconds()}s: " +
             "${match.titles.size}/$movies movies matched (${match.fetched} fetched, ${match.reused} reused), " +
             "${match.unmatched.size} unmatched, ${checks.count { !it.ok }} count mismatches, " +
-            "${users.count { !it.ok }} user mismatches"
+            "${users.count { !it.ok }} user mismatches" +
+            if (emojiLost) ". $NO_EMOJI" else ""
 
     /** The full report for `.audit/import/`; lists usernames, so it stays local. */
     fun markdown(): String =
@@ -83,6 +86,14 @@ data class ImportReport(
     private fun yes(ok: Boolean) = if (ok) "yes" else "**NO**"
 
     companion object {
+        const val NO_EMOJI =
+            "The dump has no emoji at all, so they were lost: dump again with --default-character-set=utf8mb4"
+
+        /** Emoji are outside the basic plane, which is just what MySQL's 3-byte `utf8` can't hold. */
+        fun emojiLost(data: LegacyData): Boolean =
+            (data.ratings.mapNotNull { it.comment } + data.comments.map { it.text })
+                .none { text -> text.any(Char::isSurrogate) }
+
         val USER_COUNTS = listOf("yes", "no", "unsure", "scores", "reviews", "watches", "want")
 
         fun build(
@@ -114,7 +125,7 @@ data class ImportReport(
                     )
                 }
             val checks = expected.checks(ReadBack.totals(dsl))
-            return ImportReport(duration, data.movies.size, match, checks, users, plan.skipped)
+            return ImportReport(duration, data.movies.size, match, checks, users, plan.skipped, emojiLost(data))
         }
     }
 }
