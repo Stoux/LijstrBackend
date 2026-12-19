@@ -54,7 +54,9 @@ class ShowPagesIntegrationTest : IntegrationTest() {
         assertEquals(1, kimRow["cells"][0]["k"].asInt())
         assertEquals(50, kimRow["cells"][0]["seenPct"].asInt())
         assertTrue(heat.any { !it.has("u") })
-        val kimPerson = page.body["people"].single()
+        val (kimPerson, mePerson) = page.body["people"].values().toList()
+        assertEquals(listOf(kim.id, me.id), listOf(kimPerson, mePerson).map { it["user"]["id"].asLong() })
+        assertEquals("S1E1", mePerson["progress"]["text"].asString())
         assertEquals("Ijzersterk", kimPerson["review"].asString())
         assertEquals(8.5, kimPerson["s"].asDouble())
         assertEquals(0, kimPerson["replies"].asInt())
@@ -72,6 +74,43 @@ class ShowPagesIntegrationTest : IntegrationTest() {
         assertEquals(8.5, page.body["totals"]["groupAvg"].asDouble())
         assertEquals("S1E1", page.body["me"]["progress"]["text"].asString())
         assertEquals(404, loggedIn(me).get("/api/v1/shows/${fixtures.movie()}").status)
+    }
+
+    @Test
+    fun `your own review without a score is on the page, members-only and without a group too`() {
+        val me = viewer()
+        val kim = viewer()
+        val (groupId, slug) = fixtures.group(members = arrayOf(me, kim))
+        val show = fixtures.show("Praatserie", listOf(2), 0, 0, "ended", groupId)
+        val alone = fixtures.show("Alleen", listOf(2), 0, 0, "ended")
+        val api = loggedIn(me)
+        listOf(show, alone).forEach {
+            api.post(
+                "/api/v1/shows/${it.id}/log",
+                mapOf("mode" to "new", "rating" to mapOf("review" to "Klassieker", "visibility" to "members")),
+            )
+        }
+
+        val mine = api.get("/api/v1/shows/${show.id}?group=$slug").body["people"].single()
+        assertEquals(me.id to "Klassieker", mine["user"]["id"].asLong() to mine["review"].asString())
+        assertEquals(
+            "Klassieker",
+            api
+                .get("/api/v1/shows/${alone.id}")
+                .body["people"]
+                .single()["review"]
+                .asString(),
+        )
+        val groupless = viewer()
+        val solo = loggedIn(groupless)
+        solo.post(
+            "/api/v1/shows/${alone.id}/log",
+            mapOf("mode" to "new", "rating" to mapOf("s" to 7.5, "review" to "Solo", "visibility" to "members")),
+        )
+        val page = solo.get("/api/v1/shows/${alone.id}").body
+        assertEquals("Solo", page["people"].single()["review"].asString())
+        assertEquals(7.5, page["totals"]["mine"].asDouble())
+        assertEquals(0, page["totals"]["groupN"].asInt())
     }
 
     @Test
@@ -118,7 +157,14 @@ class ShowPagesIntegrationTest : IntegrationTest() {
         assertEquals(8.0, season.body["reviews"][0]["rating"]["s"].asDouble())
         assertEquals(1, season.body["mine"][0]["t"].asInt())
         assertEquals(200, episode.status, "$episode")
-        assertEquals(2, episode.body["people"].size())
+        assertEquals(
+            setOf(me.id, kim.id, bas.id),
+            episode.body["people"]
+                .values()
+                .map { it["user"]["id"].asLong() }
+                .toSet(),
+        )
+        assertEquals(1, season.body["cells"].values().count { it["u"].asLong() == me.id })
         assertEquals(1, episode.body["mine"]["t"].asInt())
         assertEquals(404, api.get("/api/v1/shows/${show.id}/seasons/7").status)
     }

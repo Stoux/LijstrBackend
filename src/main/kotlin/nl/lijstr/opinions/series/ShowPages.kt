@@ -158,12 +158,13 @@ class ShowPages(
         val listed = viewer?.let(groups::groupsOf) ?: listOfNotNull(group?.ref)
         val entries = groupLists.entries(titleId, listed.map { it.id })
         val people = group?.let { visibility.historyOwners(viewer, ContentKind.SHOWS, it.ref.id) }.orEmpty()
-        val persons = progress.of(people, listOf(titleId))
+        // You're one of them, also without a group: your card, bars and earlier score come from here.
+        val shown = if (group == null) setOfNotNull(viewer) else people
+        val persons = progress.of(shown, listOf(titleId))
         val facts = progress.facts(listOf(titleId))
-        val scores = scoring.of(people, facts, progress.today())
-        val readable = { v: String -> group?.member == true || v == "public" }
-        val others = people - setOfNotNull(viewer)
-        val showPeople = showPeople(titleId, others, persons, scores, viewer, group?.member == true)
+        val scores = scoring.of(shown + setOfNotNull(viewer), facts, progress.today())
+        val readable = { u: Long, v: String -> group?.member == true || v == "public" || u == viewer }
+        val showPeople = showPeople(titleId, shown, persons, scores, viewer, group?.member == true, readable)
         val mine = viewer?.let { myShows.of(it, titleId) }
         val seriesScores = people.mapNotNull { scores[it to titleId]?.series?.value }
         val avg = Scores.average(seriesScores)
@@ -177,7 +178,7 @@ class ShowPages(
             lists = listed.map { ListEntry(it, it.id in entries, entries[it.id]?.addedBy, entries[it.id]?.addedAt) },
             myLists = viewer?.let { userLists.forTitle(it, titleId) }.orEmpty(),
             seasons = seasons(titleId, users.langFor(viewer)),
-            heat = heat(titleId, people, persons, scores, readable),
+            heat = heat(titleId, shown, persons, scores, readable),
             people = showPeople,
             notFilled =
                 group
@@ -241,7 +242,7 @@ class ShowPages(
         people: Set<Long>,
         persons: Map<Pair<Long, Long>, PersonShow>,
         scores: Map<Pair<Long, Long>, PersonScores>,
-        readable: (String) -> Boolean,
+        readable: (Long, String) -> Boolean,
     ): List<HeatRow> {
         val rows =
             people.sorted().mapNotNull { u ->
@@ -252,7 +253,7 @@ class ShowPages(
                     u,
                     score.seasons.toSortedMap().map { (n, s) ->
                         val review =
-                            score.seasonRatings[n]?.let { it.review != null && readable(it.visibility) } ?: false
+                            score.seasonRatings[n]?.let { it.review != null && readable(u, it.visibility) } ?: false
                         HeatCell(n, s.value, s.kind.ordinal, person.seasonPct[n] ?: 0, review)
                     },
                 )
@@ -263,18 +264,18 @@ class ShowPages(
 
     private fun showPeople(
         titleId: Long,
-        others: Set<Long>,
+        shown: Set<Long>,
         persons: Map<Pair<Long, Long>, PersonShow>,
         scores: Map<Pair<Long, Long>, PersonScores>,
         viewer: Long?,
         member: Boolean,
+        readable: (Long, String) -> Boolean,
     ): List<ShowPerson> {
-        val readable = { v: String -> member || v == "public" }
-        val threads = threads(titleId, others, member)
+        val threads = threads(titleId, shown, member)
         val seasonNumbers = shows.seasonNumbers(listOf(titleId)).mapValues { it.value.second }
-        val refs = users.refs(others).associateBy { it.id }
+        val refs = users.refs(shown).associateBy { it.id }
         val ratingIds =
-            others.flatMap { u ->
+            shown.flatMap { u ->
                 scores[u to titleId]
                     ?.let {
                         listOfNotNull(it.seriesRating) +
@@ -282,7 +283,7 @@ class ShowPages(
                     }.orEmpty()
             }
         val reactions = feedback.reactions(FeedbackTarget.RATING, ratingIds.map { it.id }, viewer)
-        return others
+        return shown
             .mapNotNull { u ->
                 val person = persons[u to titleId] ?: return@mapNotNull null
                 val score = scores.getValue(u to titleId)
@@ -291,7 +292,7 @@ class ShowPages(
                 val seasonReviews =
                     score.seasonRatings.toSortedMap().map { (n, r) ->
                         val thread = threads[u to seasonNumbers.entries.firstOrNull { it.value == n }?.key]
-                        r.personSeason(n, thread?.first ?: 0, reactions[r.id].orEmpty(), readable(r.visibility))
+                        r.personSeason(n, thread?.first ?: 0, reactions[r.id].orEmpty(), readable(u, r.visibility))
                     }
                 ShowPerson(
                     user = refs[u] ?: return@mapNotNull null,
@@ -299,7 +300,7 @@ class ShowPages(
                     w = person.wantToSee,
                     s = score.series.value,
                     sx = rating?.score != null,
-                    review = rating?.review?.takeIf { readable(rating.visibility) },
+                    review = rating?.review?.takeIf { readable(u, rating.visibility) },
                     spoiler = rating?.reviewSpoiler ?: false,
                     at = rating?.createdAt ?: person.progress.lastAt,
                     progress = person.progress,

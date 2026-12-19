@@ -137,9 +137,11 @@ class EpisodePages(
         val people = people(viewer, group)
         val grid = grid(people + setOfNotNull(viewer), titleId, episodes.map { it.id }, group?.member == true)
         val others = people - setOfNotNull(viewer)
+        // You're one of them, like on the show page; the tally is what the others thought.
+        val shown = if (group == null) setOfNotNull(viewer) else people
         val reviews =
             seasonReviews(
-                others,
+                shown,
                 titleId,
                 shows.seasons(titleId).firstOrNull { it.number == n }?.id,
                 group?.member == true,
@@ -147,8 +149,8 @@ class EpisodePages(
         return SeasonPage(
             season = season,
             episodes = episodes.map { it.info() },
-            people = users.refs(others),
-            cells = others.sorted().map { u -> PersonEpisodes(u, episodes.map { grid.cell(u, it) }) },
+            people = users.refs(shown),
+            cells = shown.sorted().map { u -> PersonEpisodes(u, episodes.map { grid.cell(u, it) }) },
             tally = episodes.map { tally(it, others, grid) },
             reviews = reviews,
             mine = viewer?.let { v -> episodes.map { grid.cell(v, it) } },
@@ -165,16 +167,19 @@ class EpisodePages(
         val people = people(viewer, group)
         val grid = grid(people + setOfNotNull(viewer), episode.titleId, listOf(episodeId), group?.member == true)
         val others = people - setOfNotNull(viewer)
-        val refs = users.refs(others).associateBy { it.id }
+        val shown = if (group == null) setOfNotNull(viewer) else people
+        val refs = users.refs(shown).associateBy { it.id }
         return EpisodePage(
             showId = episode.titleId,
             episode = episode.info(),
             people =
-                others.mapNotNull { u ->
+                shown.mapNotNull { u ->
                     val cell = grid.cell(u, episode)
                     refs[u]
-                        ?.takeIf { cell.seen || cell.s != null || cell.t != null || cell.reactions.isNotEmpty() }
-                        ?.let {
+                        ?.takeIf {
+                            u == viewer || cell.seen || cell.s != null || cell.t != null ||
+                                cell.reactions.isNotEmpty()
+                        }?.let {
                             EpisodePerson(
                                 it,
                                 cell.seen,
