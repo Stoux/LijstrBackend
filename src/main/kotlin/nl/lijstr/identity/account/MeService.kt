@@ -12,6 +12,7 @@ class MeService(
     private val users: UserRepository,
     private val groups: UserGroupsLookup,
     private val directory: UserDirectory,
+    private val emailChanges: EmailChanges,
 ) {
     fun me(userId: Long): Me {
         val user = users.findById(userId) ?: throw ApiException(ErrorCode.UNAUTHENTICATED)
@@ -23,6 +24,7 @@ class MeService(
             initials = initials,
             color = user.color,
             email = user.email,
+            pendingEmail = emailChanges.pending(userId),
             uiLang = user.uiLang,
             profilePublic = user.profilePublic,
             permissions = users.permissionsOf(userId).sortedBy { it.ordinal },

@@ -63,6 +63,7 @@ class MeController(
     private val passwordCheck: PasswordCheck,
     private val sessionLogin: SessionLogin,
     private val mails: IdentityMails,
+    private val emailChanges: EmailChanges,
 ) {
     @GetMapping("/me")
     @Operation(operationId = "getMe", summary = "The logged-in user")
@@ -78,21 +79,22 @@ class MeController(
 
     @PatchMapping("/me")
     @Transactional
-    @Operation(operationId = "updateMe", summary = "Change your own profile")
+    @Operation(
+        operationId = "updateMe",
+        summary = "Change your own profile; a new e-mail address waits in `pendingEmail` for its confirm link",
+    )
     fun update(
         @Valid @RequestBody body: UpdateMeRequest,
         request: HttpServletRequest,
     ): Me {
         val user = users.findById(currentUsers.require().id) ?: throw ApiException(ErrorCode.UNAUTHENTICATED)
         val email = body.email?.trim()?.takeIf { !it.equals(user.email, ignoreCase = true) }
-        if (email != null) requireReauth(user, body.currentPassword, request)
-        if (email != null && users.emailTaken(email, exceptUserId = user.id)) throw ApiException(ErrorCode.EMAIL_TAKEN)
-        users.updateProfile(user.id, body.displayName?.trim(), email, body.uiLang, body.profilePublic)
-        look.update(user.id, body.initials?.trim(), body.color?.trim())
         if (email != null) {
-            mails.securityNotice(user, SecurityChange.EMAIL_CHANGED, email, to = user.email)
-            mails.securityNotice(user, SecurityChange.EMAIL_NOW_YOURS, to = email)
+            requireReauth(user, body.currentPassword, request)
+            emailChanges.request(user, email)
         }
+        users.updateProfile(user.id, body.displayName?.trim(), null, body.uiLang, body.profilePublic)
+        look.update(user.id, body.initials?.trim(), body.color?.trim())
         return meService.me(user.id)
     }
 

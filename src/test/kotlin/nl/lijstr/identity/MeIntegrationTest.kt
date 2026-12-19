@@ -82,7 +82,7 @@ class MeIntegrationTest : IntegrationTest() {
     }
 
     @Test
-    fun `profile changes, and an e-mail change notifies the old address`() {
+    fun `profile changes, a new e-mail address counts after its link and tells the old one`() {
         val user = fixtures.user()
         val client = loggedIn(user)
         val newEmail = "nieuw-${System.nanoTime()}@lijstr.test"
@@ -101,11 +101,61 @@ class MeIntegrationTest : IntegrationTest() {
 
         assertEquals(200, response.status, response.toString())
         assertEquals("Nieuwe Naam", response.body["displayName"].asString())
-        assertEquals(newEmail, response.body["email"].asString())
         assertEquals("en", response.body["uiLang"].asString())
         assertTrue(response.body["profilePublic"].asBoolean())
+        // Nothing moves until the link in the new mailbox is used.
+        assertEquals(user.email, response.body["email"].asString())
+        assertEquals(newEmail, response.body["pendingEmail"].asString())
+        assertTrue(mail.to(user.email).isEmpty())
+
+        val token = mail.linkTo(newEmail, "/email-bevestigen/").substringAfterLast('/')
+        val confirmed = client().post("/api/v1/auth/email-change/confirm", mapOf("token" to token))
+        val again = client().post("/api/v1/auth/email-change/confirm", mapOf("token" to token))
+
+        assertEquals(newEmail, confirmed.body["email"].asString(), confirmed.toString())
+        val me = client.get("/api/v1/me").body
+        assertEquals(newEmail, me["email"].asString())
+        assertTrue(me["pendingEmail"].isNull)
         assertEquals("security_email_changed", mail.to(user.email).last().tag)
-        assertEquals("security_email_now_yours", mail.to(newEmail).last().tag)
+        assertEquals("token_invalid", again.errorCode())
+    }
+
+    @Test
+    fun `a pending e-mail address can be replaced or cancelled, and dies after a day`() {
+        val user = fixtures.user()
+        val client = loggedIn(user)
+        val typo = "typfout-${System.nanoTime()}@lijstr.test"
+        val right = "goed-${System.nanoTime()}@lijstr.test"
+
+        fun ask(email: String) = client.patch("/api/v1/me", mapOf("email" to email, "currentPassword" to user.password))
+
+        fun confirm(email: String) =
+            client().post(
+                "/api/v1/auth/email-change/confirm",
+                mapOf("token" to mail.linkTo(email, "/email-bevestigen/").substringAfterLast('/')),
+            )
+
+        ask(typo)
+        ask(right)
+        assertEquals("token_invalid", confirm(typo).errorCode())
+        val cancelled = client.delete("/api/v1/me/email-change")
+        assertTrue(cancelled.body["pendingEmail"].isNull)
+        assertEquals("token_invalid", confirm(right).errorCode())
+
+        ask(right)
+        db.execute("update email_change set expires_at = now() - interval '1 minute' where user_id = ${user.id}")
+        assertTrue(client.get("/api/v1/me").body["pendingEmail"].isNull)
+        assertEquals("token_invalid", confirm(right).errorCode())
+
+        // Someone else took the address in the meantime.
+        ask(right)
+        val other = fixtures.user()
+        db.execute("update app_user set email = '$right' where id = ${other.id}")
+        assertEquals("email_taken", confirm(right).errorCode())
+        assertEquals(user.email, client.get("/api/v1/me").body["email"].asString())
+
+        ask("nog-een-$right")
+        assertEquals("rate_limited", ask("en-nog-een-$right").errorCode())
     }
 
     @Test

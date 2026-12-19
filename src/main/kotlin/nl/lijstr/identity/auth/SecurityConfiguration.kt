@@ -192,6 +192,7 @@ class SecurityConfiguration {
                 HttpMethod.POST to "/api/v1/auth/logout",
                 HttpMethod.POST to "/api/v1/auth/password-reset",
                 HttpMethod.POST to "/api/v1/auth/password-reset/confirm",
+                HttpMethod.POST to "/api/v1/auth/email-change/confirm",
                 HttpMethod.POST to "$WEBAUTHN/authenticate/options",
                 HttpMethod.POST to "$WEBAUTHN/login",
                 HttpMethod.GET to "/api/v1/invites/{token}",

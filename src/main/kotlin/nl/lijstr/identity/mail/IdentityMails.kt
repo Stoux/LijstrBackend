@@ -21,9 +21,6 @@ enum class SecurityChange {
     PASSKEY_ADDED,
     PASSWORD_CHANGED,
     EMAIL_CHANGED,
-
-    /** To the new address after an e-mail change. */
-    EMAIL_NOW_YOURS,
 }
 
 /** Password reset and security notices, in the user's `ui_lang` (layout per `.audit/mockups/emails`). */
@@ -65,6 +62,39 @@ class IdentityMails(
         send(user.email, if (nl) "Nieuw wachtwoord instellen" else "Set a new password", content, "password_reset")
     }
 
+    /** To the new address: it only counts once this link is used. */
+    fun confirmEmail(
+        user: UserAccount,
+        to: String,
+        token: String,
+    ) {
+        val nl = user.uiLang == "nl"
+        val content =
+            MailContent(
+                heading = if (nl) "Bevestig je e-mailadres" else "Confirm your e-mail address",
+                paragraphs =
+                    listOf(
+                        if (nl) {
+                            "Dit wordt het nieuwe adres van je Lijstr-account **${user.username}**. De link werkt 24 uur."
+                        } else {
+                            "This becomes the new address of your Lijstr account **${user.username}**. The link works for 24 hours."
+                        },
+                    ),
+                button =
+                    MailButton(
+                        if (nl) "Adres bevestigen" else "Confirm address",
+                        properties.link("$CONFIRM_EMAIL_PATH/$token"),
+                    ),
+                footnote =
+                    if (nl) {
+                        "Ken je Lijstr niet? Iemand vulde waarschijnlijk per ongeluk jouw adres in. Niks doen is genoeg."
+                    } else {
+                        "Never heard of Lijstr? Someone probably typed your address by mistake. Just ignore this."
+                    },
+            )
+        send(to, content.heading, content, "email_confirm")
+    }
+
     /** [to] differs from the account's address for an e-mail change: the notice goes to the old one. */
     fun securityNotice(
         user: UserAccount,
@@ -101,16 +131,6 @@ class IdentityMails(
                     } else {
                         "E-mail address changed" to
                             "The e-mail address of your account **${user.username}** was changed to $detail, $time."
-                    }
-                }
-
-                SecurityChange.EMAIL_NOW_YOURS -> {
-                    if (nl) {
-                        "E-mailadres gekoppeld" to
-                            "Dit adres hoort sinds $time bij je Lijstr-account **${user.username}**."
-                    } else {
-                        "E-mail address linked" to
-                            "Since $time this address belongs to your Lijstr account **${user.username}**."
                     }
                 }
             }
@@ -155,6 +175,7 @@ class IdentityMails(
     companion object {
         /** Frontend routes the links point at. */
         const val RESET_PATH = "/nieuw-wachtwoord"
+        const val CONFIRM_EMAIL_PATH = "/email-bevestigen"
         const val ACCOUNT_PATH = "/account"
         private val ZONE: ZoneId = ZoneId.of("Europe/Amsterdam")
     }

@@ -11,6 +11,8 @@ data class Me(
     /** Your own avatar colour `#rrggbb`; null = the default. */
     val color: String?,
     val email: String,
+    /** A new address whose confirm link isn't used yet; null = none. */
+    val pendingEmail: String?,
     val uiLang: String,
     val profilePublic: Boolean,
     val permissions: List<Permission>,
