@@ -72,20 +72,25 @@ class TitleAdmin(
                         DUPLICATE_DISMISSAL,
                     ).where(DUPLICATE_DISMISSAL.TITLE_A.eq(a.ID), DUPLICATE_DISMISSAL.TITLE_B.eq(b.ID)),
             )
-        val pairs =
+        // Two plain equi-joins (hash joins) instead of one join on "imdb OR title + year", which
+        // compares every pair of films (~0.5 s at 2,000 films).
+        val pairsOn = { match: org.jooq.Condition ->
             db
-                .select(a.ID, b.ID, a.IMDB_ID.eq(b.IMDB_ID))
+                .select(a.ID, b.ID)
                 .from(a)
                 .join(b)
-                .on(
-                    a.ID.lt(b.ID),
-                    a.IMDB_ID
-                        .eq(
-                            b.IMDB_ID,
-                        ).or(DSL.lower(a.ORIGINAL_TITLE).eq(DSL.lower(b.ORIGINAL_TITLE)).and(a.YEAR.eq(b.YEAR))),
-                ).where(a.KIND.eq(MOVIE), b.KIND.eq(MOVIE), live(a.ID), live(b.ID), notDismissed)
-                .orderBy(a.ID, b.ID)
-                .fetch { Triple(it.value1()!!, it.value2()!!, if (it.value3() == true) "imdb" else "title_year") }
+                .on(a.ID.lt(b.ID), match)
+                .where(a.KIND.eq(MOVIE), b.KIND.eq(MOVIE), live(a.ID), live(b.ID), notDismissed)
+                .fetch { it.value1()!! to it.value2()!! }
+        }
+        val byImdb = pairsOn(a.IMDB_ID.eq(b.IMDB_ID)).toSet()
+        val byTitle =
+            pairsOn(DSL.lower(a.ORIGINAL_TITLE).eq(DSL.lower(b.ORIGINAL_TITLE)).and(a.YEAR.eq(b.YEAR)))
+        val pairs =
+            (
+                byImdb.map { Triple(it.first, it.second, "imdb") } +
+                    byTitle.filter { it !in byImdb }.map { Triple(it.first, it.second, "title_year") }
+            ).sortedWith(compareBy({ it.first }, { it.second }))
         val ids = pairs.flatMap { listOf(it.first, it.second) }.toSet()
         val summaries = titles.summaries(ids, Lang.NL)
         val counts =

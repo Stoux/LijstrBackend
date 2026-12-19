@@ -120,6 +120,28 @@ class AdminIntegrationTest : IntegrationTest() {
         assertEquals(404, api.get("/api/v1/admin/titles/by-tmdb/1").status)
     }
 
+    @Test
+    fun `duplicates by title and year, and a pair matching both ways shows once as imdb`() {
+        val n = tmdb.incrementAndGet()
+        val a = film(title = "Tweeling $n")
+        val b = film(title = "TWEELING $n")
+        val imdb = "tt8$n"
+        val c = film(imdb, title = "Drieling $n")
+        val d = film(imdb, title = "drieling $n")
+        val dupes =
+            loggedIn(admin())
+                .get("/api/v1/admin/titles/duplicates")
+                .body
+                .values()
+                .associate {
+                    (it["a"]["title"]["id"].asLong() to it["b"]["title"]["id"].asLong()) to
+                        it["why"].asString()
+                }
+        assertEquals("title_year", dupes[a to b])
+        assertEquals("imdb", dupes[c to d])
+        assertEquals(1, dupes.keys.count { it == c to d })
+    }
+
     /** Anna rated both (newest on keep) and answered both; Bram only has the duplicate. Both on one group list. */
     private fun mergeScene(): MergeScene {
         val anna = fixtures.user("Anna Dubbel")
