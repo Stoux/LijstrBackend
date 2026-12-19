@@ -114,13 +114,15 @@ class StatsService(
         return PersonalStatsResponse(stats, loader.titles(shown).cards, refs, connections)
     }
 
+    /** Members count everyone who shares; in a public group, outsiders only see public profiles counted. */
     fun group(
-        viewer: Long,
+        viewer: Long?,
         slug: String,
         period: Period,
         type: StatsType,
     ): GroupStatsResponse {
-        val group = statsGroup(viewer, slug)
+        val viewed = visibility.visibleGroup(viewer, slug) ?: throw ApiException(ErrorCode.NOT_FOUND)
+        val group = statsGroup(viewed.ref.id, viewed.member)
         val all = data(group.members)
         val facts = groupFacts(group, all)
         val stats = GroupStatsCalc.compute(facts, period, type, today())
@@ -140,11 +142,14 @@ class StatsService(
         return statsGroup(viewed.ref.id)
     }
 
-    fun statsGroup(groupId: Long): StatsGroup =
+    fun statsGroup(
+        groupId: Long,
+        member: Boolean = true,
+    ): StatsGroup =
         StatsGroup(
             groupId,
-            visibility.sharedOwners(ContentKind.MOVIES, groupId, true),
-            visibility.sharedOwners(ContentKind.SHOWS, groupId, true),
+            visibility.sharedOwners(ContentKind.MOVIES, groupId, member),
+            visibility.sharedOwners(ContentKind.SHOWS, groupId, member),
             groupLists.titles(groupId).map { it.titleId }.toSet(),
         )
 

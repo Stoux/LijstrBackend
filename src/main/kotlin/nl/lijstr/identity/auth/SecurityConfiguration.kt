@@ -202,6 +202,7 @@ class SecurityConfiguration {
                 HttpMethod.GET to "/api/v1/groups/{slug}",
                 HttpMethod.GET to "/api/v1/groups/{slug}/counts",
                 HttpMethod.GET to "/api/v1/groups/{slug}/films",
+                HttpMethod.GET to "/api/v1/groups/{slug}/stats",
                 // Public groups show their titles to everyone; who's in them follows VisibilityService.
                 HttpMethod.GET to "/api/v1/titles/{id}",
                 HttpMethod.GET to "/api/v1/titles/{id}/timeline",

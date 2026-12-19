@@ -29,12 +29,15 @@ class StatsController(
     ): PersonalStatsResponse = stats.personal(currentUsers.require().id, Period.of(period), StatsType.of(type))
 
     @GetMapping("/groups/{slug}/stats")
-    @Operation(operationId = "groupStats", summary = "Group stats; members only")
+    @Operation(
+        operationId = "groupStats",
+        summary = "Group stats; a public group's also for outsiders, over its public profiles",
+    )
     fun group(
         @PathVariable slug: String,
         @RequestParam(defaultValue = "12m") period: String,
         @RequestParam(defaultValue = "all") type: String,
-    ): GroupStatsResponse = stats.group(currentUsers.require().id, slug, Period.of(period), StatsType.of(type))
+    ): GroupStatsResponse = stats.group(currentUsers.current()?.id, slug, Period.of(period), StatsType.of(type))
 
     @GetMapping("/me/yir")
     @Operation(operationId = "myYirYears", summary = "Year in Review years with their state")

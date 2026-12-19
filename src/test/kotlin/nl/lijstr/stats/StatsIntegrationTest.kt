@@ -162,7 +162,30 @@ class StatsIntegrationTest : IntegrationTest() {
     }
 
     @Test
-    fun `group stats for members only`() {
+    fun `a public group's stats are public, over its public profiles only`() {
+        val (people, slug, _) = scene()
+        val url = "/api/v1/groups/$slug/stats?period=year"
+        assertEquals(404, client().init().get(url).status)
+        db.execute("update user_group set public = true where slug = '$slug'")
+        db.execute("update app_user set profile_public = true where id = ${people[0].id}")
+
+        val visitor = client().init().get(url)
+        val outsider = loggedIn(fixtures.user("Buiten Staander")).get(url)
+        val member = loggedIn(people[1]).get(url)
+
+        listOf(visitor, outsider).forEach {
+            assertEquals(200, it.status, it.toString())
+            assertEquals(listOf(people[0].id), it.body["stats"]["members"].values().map { m -> m["userId"].asLong() })
+            assertEquals(1, it.body["users"].size())
+            // One visible person isn't enough to call a film divisive.
+            assertEquals(0, it.body["stats"]["divisive"].size())
+        }
+        assertEquals(3, member.body["stats"]["members"].size())
+        assertEquals(401, client().init().get("/api/v1/me/stats").status)
+    }
+
+    @Test
+    fun `a private group's stats are for members only`() {
         val (people, slug, films) = scene()
         val res = loggedIn(people[1]).get("/api/v1/groups/$slug/stats?period=year")
         assertEquals(200, res.status, res.toString())
