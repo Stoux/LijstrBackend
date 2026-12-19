@@ -73,6 +73,17 @@ object Site2014Rules {
         )
     }
 
+    /** The shows worth importing: at least one line that says something else than "nee". */
+    fun wanted(
+        shows: List<Show2014>,
+        rows: List<Row2014>,
+    ): Set<Int> {
+        val byNumber = shows.associateBy { it.number }
+        return rows
+            .filter { row -> byNumber[row.show]?.let { plan(row, it) }?.let { !it.empty && it.seen != "no" } ?: false }
+            .mapTo(mutableSetOf()) { it.show }
+    }
+
     /** "In 2014: ++"; "?" for the don't-know score. */
     fun hint(rating: Int): String? =
         when (rating) {

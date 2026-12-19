@@ -63,8 +63,11 @@ class Site2014ImporterTest(
         assertEquals(listOf("shows matched"), report.checks.filterNot { it.ok }.map { it.name })
         val expected =
             mapOf(
+                // Show 4: Bram said nee, only Kim (no Lijstr user) saw it.
+                "shows only answered with nee (left out)" to 1,
+                "shows" to 3,
                 "shows on TMDB" to 2,
-                "lines of unmapped people (skipped)" to 1,
+                "lines of unmapped people (skipped)" to 2,
                 "line: gezien" to 1,
                 "line: op TV" to 1,
                 "line: tot S{n}" to 1,
@@ -199,7 +202,7 @@ class Site2014ImporterTest(
                     fixture("tmdb/tv-95396.json"),
                     TmdbShow::class.java,
                 )
-            val known = setOf(9_000_001L, 9_000_002L)
+            val known = setOf(9_000_001L, 9_000_002L, 9_000_004L)
             return mockk {
                 every { enabled } returns true
                 every { findByImdbId(any()) } answers {

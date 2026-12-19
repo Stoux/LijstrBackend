@@ -15,7 +15,8 @@ create table serie (
 insert into serie values
     (1, 'Proefserie Een', 2010, 2014, 8.0, 3, '', '', '', 'http://www.imdb.com/title/tt9000001/'),
     (2, 'Proefserie Twee', 2012, 2014, 7.0, 2, '', '', '', 'http://www.imdb.com/title/tt9000002/'),
-    (3, 'Niet op TMDB', 2001, 2003, 6.0, 1, '', '', '', 'http://www.imdb.com/title/tt9000003/');
+    (3, 'Niet op TMDB', 2001, 2003, 6.0, 1, '', '', '', 'http://www.imdb.com/title/tt9000003/'),
+    (4, 'Niemand wil dit', 2005, 2006, 5.0, 1, '', '', '', 'http://www.imdb.com/title/tt9000004/');
 
 create table annaserie (
     nummer  int primary key,
@@ -41,7 +42,8 @@ create table bramserie (
 insert into bramserie values
     (1, 'J', '1', 0, ''),
     (2, 'N', '', 0, 'Niks voor mij'),
-    (3, '/', '', 0, '');
+    (3, '/', '', 0, ''),
+    (4, 'N', '', 0, '');
 
 create table kimserie (
     nummer  int primary key,
@@ -51,7 +53,7 @@ create table kimserie (
     comment varchar(1000) not null
 );
 
-insert into kimserie values (1, 'J', '?', 7, '');
+insert into kimserie values (1, 'J', '?', 7, ''), (4, 'J', '1', 8, '');
 
 create table SerieChanges (
     Datum        datetime      not null,

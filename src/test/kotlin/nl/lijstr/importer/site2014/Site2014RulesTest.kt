@@ -60,6 +60,16 @@ class Site2014RulesTest {
     }
 
     @Test
+    fun `a show counts once someone says something else than nee`() {
+        fun wanted(vararg rows: Row2014) = Site2014Rules.wanted(listOf(show), rows.toList()).isNotEmpty()
+
+        assertFalse(wanted(row("N"), row("N", rating = 3, comment = "Niks"), row("/")))
+        assertTrue(wanted(row("N"), row("J", "?")))
+        assertTrue(wanted(row("N"), row("/", comment = "Ooit eens")))
+        assertFalse(wanted())
+    }
+
+    @Test
     fun `the eleven steps run from 1 to 10`() {
         assertEquals("---", Site2014Rules.hint(1))
         assertEquals("+/-", Site2014Rules.hint(6))

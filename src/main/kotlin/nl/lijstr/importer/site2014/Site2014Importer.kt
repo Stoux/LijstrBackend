@@ -49,7 +49,8 @@ private class Applied(
 /**
  * The 2014 PHP site's series (import-mapping.md "2014 site") on top of an imported v3 database: shows
  * by their IMDb id through TMDB, lines of the people in [people] (table prefix → Lijstr user id; the
- * rest are skipped and counted) as hint cards only. Re-runnable.
+ * rest are skipped and counted) as hint cards only. A show they all said "nee" to is left out
+ * (Leon, 17 Dec). Re-runnable.
  */
 class Site2014Importer(
     private val dump: () -> Site2014Data,
@@ -61,20 +62,25 @@ class Site2014Importer(
     private val log = LoggerFactory.getLogger(javaClass)
 
     fun run(): Site2014Report {
-        val data = dump()
-        val titles = data.shows.mapNotNull { show -> title(show)?.let { show.number to it } }.toMap()
+        val all = dump()
         val known =
             dsl
                 .select(APP_USER.ID)
                 .from(APP_USER)
                 .where(APP_USER.ID.`in`(people.values))
                 .fetchSet(APP_USER.ID)
-        val mapped = data.rows.filterKeys { people[it] in known }
+        val everyLine = all.rows.filterKeys { people[it] in known }
+        val wanted = Site2014Rules.wanted(all.shows, everyLine.values.flatten())
+        val data = all.copy(shows = all.shows.filter { it.number in wanted })
+        val mapped = everyLine.mapValues { (_, rows) -> rows.filter { it.show in wanted } }
+        val titles = data.shows.mapNotNull { show -> title(show)?.let { show.number to it } }.toMap()
         val applied = dsl.transactionResult { tx -> apply(Site2014Writer(tx.dsl()), data, mapped, titles) }
         val lines = mapped.values.sumOf { it.size }
         val report =
             Site2014Report(
-                counts = counts(data, titles, mapped, applied),
+                counts =
+                    mapOf("shows only answered with nee (left out)" to all.shows.size - data.shows.size) +
+                        counts(data, titles, mapped, applied),
                 checks =
                     listOf(
                         CountCheck("shows matched", data.shows.size.toLong(), titles.size.toLong()),
@@ -119,7 +125,7 @@ class Site2014Importer(
                 }
             }
         }
-        // Every 2014 show goes on the legacy group's list, like every imported movie.
+        // Every 2014 show that's left goes on the legacy group's list, like every imported movie.
         legacyGroup()?.let { group ->
             titles.values.forEach { titleId ->
                 val (by, at) = first[titleId] ?: (null to fallbackAt())
