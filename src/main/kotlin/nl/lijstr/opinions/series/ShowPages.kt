@@ -121,6 +121,8 @@ data class ShowDetail(
     val seasons: List<SeasonSummary>,
     val heat: List<HeatRow>,
     val people: List<ShowPerson>,
+    /** The others in the group: no answer, nothing seen. */
+    val notFilled: List<UserRef>,
     val totals: Totals,
     val me: MyShow?,
 )
@@ -177,6 +179,12 @@ class ShowPages(
             seasons = seasons(titleId, users.langFor(viewer)),
             heat = heat(titleId, people, persons, scores, readable),
             people = showPeople,
+            notFilled =
+                group
+                    ?.let { visibility.visibleOwners(viewer, ContentKind.SHOWS, it.ref.id) }
+                    .orEmpty()
+                    .let { users.refs(it - showPeople.map { p -> p.user.id }.toSet() - setOfNotNull(viewer)) }
+                    .sortedBy { it.displayName.lowercase() },
             totals =
                 Totals(
                     mine?.let {

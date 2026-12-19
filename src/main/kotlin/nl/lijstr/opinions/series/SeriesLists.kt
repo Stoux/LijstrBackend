@@ -21,6 +21,7 @@ import nl.lijstr.opinions.calculation.ScoreKind
 import nl.lijstr.opinions.calculation.Scores
 import nl.lijstr.opinions.list.GroupOpinionReads
 import nl.lijstr.platform.cache.ContentVersions
+import nl.lijstr.platform.jooq.tables.records.RatingRecord
 import nl.lijstr.watching.calculation.ShowStatus
 import nl.lijstr.watching.calculation.Tier
 import org.springframework.stereotype.Service
@@ -49,6 +50,8 @@ data class SeriesOp(
     val s: Double?,
     val sx: Boolean?,
     val r: Boolean?,
+    /** How many of their season reviews the viewer may read; absent = none. */
+    val sr: Int?,
     val d: LocalDate?,
     /** Progress text, see `Progress.text`. */
     val t: String?,
@@ -246,13 +249,18 @@ class SeriesLists(
                 Bar(n, person.seasonPct[n] ?: 0, score.value, score.kind.ordinal, vague[n])
             }
         val activity = listOfNotNull(person.progress.lastAt, rating?.createdAt).maxOrNull()
+        val readable = { r: RatingRecord -> r.review != null && (membersOnly || r.visibility == "public") }
         return SeriesOp(
             u = person.userId,
             a = person.answer,
             w = person.wantToSee.takeIf { it },
             s = scores.series.value,
             sx = (scores.series.kind == ScoreKind.EXPLICIT).takeIf { it },
-            r = (rating?.review != null && (membersOnly || rating.visibility == "public")).takeIf { it },
+            r = rating?.let(readable)?.takeIf { it },
+            sr =
+                scores.seasonRatings.values
+                    .count(readable)
+                    .takeIf { it > 0 },
             d = activity?.atZoneSameInstant(AMSTERDAM)?.toLocalDate(),
             t = person.progress.text,
             pct = person.progress.pct,

@@ -48,6 +48,29 @@ class TitlePageIntegrationTest : IntegrationTest() {
     }
 
     @Test
+    fun `people who filled in nothing are listed apart, also after taking an answer back`() {
+        val me = fixtures.user()
+        val kim = fixtures.user(displayName = "Kim Test")
+        val bas = fixtures.user(displayName = "Bas Test")
+        val noa = fixtures.user(displayName = "Noa Test")
+        val gone = fixtures.user(displayName = "Weg Test")
+        val (groupId, slug) = fixtures.group(public = true, members = arrayOf(me, kim, bas, noa, gone))
+        val film = fixtures.movie("Testfilm", 2020, 7.0, null, groupId)
+        db.execute("update app_user set deactivated_at = now() where id = ${gone.id}")
+        loggedIn(kim).put("/api/v1/titles/$film/state", mapOf("a" to "no"))
+        loggedIn(noa).put("/api/v1/titles/$film/state", mapOf("a" to "no"))
+        loggedIn(noa).put("/api/v1/titles/$film/state", mapOf("a" to "none"))
+
+        val page = loggedIn(me).get("/api/v1/titles/$film").body
+        val visitor = client().init().get("/api/v1/titles/$film?group=$slug").body
+
+        assertEquals(listOf(kim.id), page["people"].values().map { it["user"]["id"].asLong() })
+        assertEquals(listOf(bas.id, noa.id), page["notFilled"].values().map { it["id"].asLong() })
+        // Private profiles don't show to outsiders, here neither.
+        assertEquals(0, visitor["notFilled"].size())
+    }
+
+    @Test
     fun `outsiders see public profiles in a public group and no members-only reviews`() {
         val open = fixtures.user(profilePublic = true)
         val closed = fixtures.user()

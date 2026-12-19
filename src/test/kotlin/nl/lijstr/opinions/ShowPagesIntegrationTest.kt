@@ -14,7 +14,10 @@ class ShowPagesIntegrationTest : IntegrationTest() {
     fun `show page with seasons, heatmap incl IMDb, people and your side`() {
         val me = viewer()
         val kim = viewer()
-        val (groupId, slug) = fixtures.group(members = arrayOf(me, kim))
+        val bas = viewer()
+        // Without the series permission: not part of the group's series, so not "not filled in" either.
+        val filmsOnly = fixtures.user()
+        val (groupId, slug) = fixtures.group(members = arrayOf(me, kim, bas, filmsOnly))
         val show = fixtures.show("Severance-ish", listOf(2, 2), 1, 0, "returning", groupId)
         val kimApi = loggedIn(kim)
         kimApi.post("/api/v1/episodes/${show.ep(1, 1)}/checkin")
@@ -57,6 +60,12 @@ class ShowPagesIntegrationTest : IntegrationTest() {
         assertEquals(0, kimPerson["replies"].asInt())
         assertEquals("Traag begin", kimPerson["seasons"][0]["review"].asString())
         assertEquals(1, kimPerson["seasons"][0]["replies"].asInt())
+        assertEquals(listOf(bas.id), page.body["notFilled"].values().map { it["id"].asLong() })
+        // The list counts reviews from these: one on the series, one on a season.
+        val ops = myApi.get("/api/v1/groups/$slug/shows").body["rows"][0]["ops"].values()
+        val kimOp = ops.single { it["u"].asLong() == kim.id }
+        assertEquals(true, kimOp["r"].asBoolean())
+        assertEquals(1, kimOp["sr"].asInt())
         assertEquals(listOf("Eens"), seasonThread.body.values().map { it["bodyMd"].asString() })
         assertEquals(0, seriesThread.body.size())
         assertEquals("S1E1", kimPerson["progress"]["text"].asString())

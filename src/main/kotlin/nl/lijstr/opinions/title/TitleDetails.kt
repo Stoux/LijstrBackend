@@ -82,6 +82,8 @@ data class TitleDetail(
     val totals: Totals,
     val me: MyTitle?,
     val people: List<PersonOpinion>,
+    /** The others in the group: no answer, nothing. */
+    val notFilled: List<UserRef>,
 )
 
 /** The title page: catalog data, where it's listed, and everyone the viewer may see in the group. */
@@ -122,6 +124,12 @@ class TitleDetails(
             totals = Totals(me?.rating?.s, avg?.value, avg?.n ?: 0, meta.imdb),
             me = me,
             people = people,
+            notFilled =
+                group
+                    ?.let { visibility.visibleOwners(viewer, ContentKind.MOVIES, it.ref.id) }
+                    .orEmpty()
+                    .let { users.refs(it - people.map { p -> p.user.id }.toSet() - setOfNotNull(viewer)) }
+                    .sortedBy { it.displayName.lowercase() },
         )
     }
 
@@ -198,8 +206,13 @@ class TitleDetails(
                     earlier = versions.filter { !it.latest }.map { it.version(readable(it.visibility)) },
                     visibility = latest?.visibility,
                 )
-            }.sortedWith(ORDER)
+            }.filterNot { it.blank }
+            .sortedWith(ORDER)
     }
+
+    /** A taken-back answer leaves an empty row: not filled in, like someone without one. */
+    private val PersonOpinion.blank: Boolean
+        get() = a == Answer.NONE && !w && ratingId == null && earlier.isEmpty() && replies == 0
 
     private fun RatingRecord.version(readable: Boolean) =
         RatingVersion(id, score?.toDouble(), review?.takeIf { readable }, createdAt, supersededAt)
