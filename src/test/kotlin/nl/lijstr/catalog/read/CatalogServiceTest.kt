@@ -110,6 +110,7 @@ class CatalogServiceTest(
         val detail = assertNotNull(catalog.detail(haine, Lang.NL))
 
         assertEquals("La Haine", detail.originalTitle)
+        assertEquals("fr", detail.originalLanguage)
         assertTrue(detail.overview!!.startsWith("Tijdens"))
         assertEquals("How far you fall doesn't matter, it's how you land…", detail.tagline)
         assertEquals("16", detail.certification)

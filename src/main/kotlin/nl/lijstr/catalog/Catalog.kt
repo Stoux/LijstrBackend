@@ -190,6 +190,8 @@ data class VideoRef(
 data class TitleDetailMeta(
     val card: FilmMeta,
     val originalTitle: String,
+    /** ISO 639-1, as TMDB has it. */
+    val originalLanguage: String?,
     val releaseDate: LocalDate?,
     val overview: String?,
     val tagline: String?,

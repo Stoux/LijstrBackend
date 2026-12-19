@@ -17,6 +17,8 @@ data class TitleMeta(
     val title: String,
     val subtitle: String?,
     val originalTitle: String,
+    /** ISO 639-1, e.g. "en". */
+    val originalLanguage: String?,
     val year: Int?,
     val releaseDate: LocalDate?,
     val runtime: Int?,
@@ -45,6 +47,7 @@ data class TitleMeta(
                 title = meta.card.title,
                 subtitle = meta.card.subtitle,
                 originalTitle = meta.originalTitle,
+                originalLanguage = meta.originalLanguage,
                 year = meta.card.year,
                 releaseDate = meta.releaseDate,
                 runtime = meta.card.runtime,

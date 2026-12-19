@@ -84,6 +84,7 @@ class TitleMetaQueries(
         return TitleDetailMeta(
             card = card,
             originalTitle = t.originalTitle!!,
+            originalLanguage = t.originalLanguage,
             releaseDate = t.releaseDate,
             overview = texts[lang]?.overview ?: texts[Lang.EN]?.overview,
             tagline = texts[lang]?.tagline ?: texts[Lang.EN]?.tagline,
