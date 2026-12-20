@@ -39,6 +39,11 @@ class PlaybackStore(
     private val dsl: DSLContext,
     private val events: ApplicationEventPublisher,
 ) {
+    /** Until the transaction ends, nobody else records plays for this user. */
+    fun lock(userId: Long) {
+        dsl.execute("select pg_advisory_xact_lock(hashtextextended(?, 0))", "playback:$userId")
+    }
+
     fun context(
         connectionId: Long,
         userId: Long,
@@ -54,6 +59,8 @@ class PlaybackStore(
                     PLAYBACK.CONNECTION_ID.eq(connectionId),
                     PLAYBACK.USER_ID.eq(userId),
                     PLAYBACK.SERVER_ITEM_ID.eq(serverItemId),
+                    // a file can hold two episodes: each its own play
+                    episodeId?.let { PLAYBACK.EPISODE_ID.eq(it) } ?: PLAYBACK.EPISODE_ID.isNull,
                 ).fetch(PLAYBACK.PLAYED_AT)
                 .mapNotNull { it?.toInstant() }
         val watches =

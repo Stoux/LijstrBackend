@@ -14,6 +14,7 @@ import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Service
 import org.springframework.transaction.support.TransactionSynchronization
 import org.springframework.transaction.support.TransactionSynchronizationManager
+import org.springframework.transaction.support.TransactionTemplate
 
 data class PlaybackOutcome(
     val suggested: Int = 0,
@@ -48,6 +49,7 @@ class PlaybackService(
     private val catalog: Catalog,
     private val users: UserDirectory,
     private val events: ApplicationEventPublisher,
+    private val transactions: TransactionTemplate,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -59,7 +61,7 @@ class PlaybackService(
         val mapped = accounts.confirmed(connection.ownerId, connection.kind)
         val allowed = connections.access(connection.id).toSet() + connection.ownerId
         val permissions = users.facts(mapped.values).mapValues { it.value.permissions }
-        return plays.fold(PlaybackOutcome()) { total, play ->
+        return plays.flatMap { it.perEpisode() }.fold(PlaybackOutcome()) { total, play ->
             val userId = mapped[play.serverUserId]
             total +
                 when {
@@ -79,8 +81,20 @@ class PlaybackService(
     ): PlaybackOutcome =
         when (val target = resolve(play, permissions)) {
             is Target.Skip -> PlaybackOutcome.skip(target.reason)
-            is Target.Found -> apply(connection, userId, play, target.titleId, target.episodeId)
+            is Target.Found -> oneByOne(userId) { apply(connection, userId, play, target.titleId, target.episodeId) }
         }
+
+    /** Jellyfin reports one play twice in the same millisecond: the second has to see the first. */
+    private fun oneByOne(
+        userId: Long,
+        record: () -> PlaybackOutcome,
+    ): PlaybackOutcome =
+        requireNotNull(
+            transactions.execute {
+                store.lock(userId)
+                record()
+            },
+        )
 
     private sealed interface Target {
         data class Skip(

@@ -71,7 +71,7 @@ class SuggestionController(
             PlaybackSuggestionView(
                 s.id,
                 title,
-                s.episodeIds.mapNotNull(episodes::get),
+                s.episodeIds.mapNotNull(episodes::get).sortedWith(compareBy({ it.season }, { it.number })),
                 names[s.connectionId].orEmpty(),
                 plays[s.id].orEmpty().map { it.playedAt },
                 s.createdAt,

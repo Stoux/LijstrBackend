@@ -6,6 +6,9 @@ import com.github.tomakehurst.wiremock.client.WireMock.okJson
 import com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo
 import nl.lijstr.integrations.connection.ConnectionStore
 import nl.lijstr.integrations.playback.PlaybackPoll
+import nl.lijstr.integrations.playback.PlaybackService
+import nl.lijstr.integrations.server.ExternalIds
+import nl.lijstr.integrations.server.RawPlay
 import nl.lijstr.platform.jooq.Tables.PLAYBACK
 import nl.lijstr.platform.jooq.Tables.SEEN_SUGGESTION
 import nl.lijstr.platform.jooq.Tables.TITLE_STATE
@@ -19,8 +22,11 @@ import org.springframework.test.context.event.RecordApplicationEvents
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart
 import tools.jackson.databind.json.JsonMapper
 import tools.jackson.databind.node.ObjectNode
+import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.Executors
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -32,6 +38,9 @@ class PlaybackFlowTest : IntegrationsTestBase() {
 
     @Autowired
     lateinit var poll: PlaybackPoll
+
+    @Autowired
+    lateinit var playback: PlaybackService
 
     @Autowired
     lateinit var connections: ConnectionStore
@@ -165,6 +174,67 @@ class PlaybackFlowTest : IntegrationsTestBase() {
     }
 
     @Test
+    fun `the same play reported twice at once is one suggestion`() {
+        val (ownerUser, mateUser) = household()
+        val (connectionId, _) = jellyfin(loggedIn(ownerUser), mateUser)
+        val connection = connections.find(connectionId)!!
+        val films = List(FILMS) { movie().second }
+
+        Executors.newVirtualThreadPerTaskExecutor().use { pool ->
+            films.forEach { tmdb ->
+                val play =
+                    RawPlay(
+                        MATE_SERVER_ID,
+                        "item-$tmdb",
+                        episode = false,
+                        ids = ExternalIds(tmdb = tmdb.toLong()),
+                        playedAt = Instant.parse("2026-12-10T20:00:00Z"),
+                        finished = true,
+                    )
+                val start = CyclicBarrier(REPORTS)
+                List(REPORTS) {
+                    pool.submit {
+                        start.await()
+                        playback.record(connection, listOf(play))
+                    }
+                }.forEach { it.get() }
+            }
+        }
+
+        assertEquals(FILMS, db.fetchCount(SEEN_SUGGESTION, SEEN_SUGGESTION.USER_ID.eq(mateUser.id)))
+        assertEquals(FILMS, db.fetchCount(PLAYBACK, PLAYBACK.USER_ID.eq(mateUser.id)))
+    }
+
+    @Test
+    fun `a file with two episodes counts for both, from the webhook and again from the poll`() {
+        val (ownerUser, mateUser) = household()
+        val (connectionId, token) = jellyfin(loggedIn(ownerUser), mateUser)
+        val (_, showTmdb, _) = show()
+        stubJellyfinShow("aaaa000000000000000000000000s001", showTmdb)
+        val body =
+            payload("jellyfin-playback-stop-episode") {
+                put("ItemId", "double").put("EpisodeNumber", 1).put("EpisodeNumberEnd", 2)
+                put("UtcTimestamp", "2026-12-10T21:00:00Z")
+            }
+        assertEquals(204, hook(token, body).status)
+        val polled =
+            """
+            {"Items":[{"Id":"double","Type":"Episode","SeriesId":"aaaa000000000000000000000000s001",
+              "ParentIndexNumber":1,"IndexNumber":1,"IndexNumberEnd":2,"ProviderIds":{},
+              "UserData":{"Played":true,"LastPlayedDate":"2026-12-10T21:00:01Z"}}]}
+            """.trimIndent()
+        server.stubFor(
+            get(urlPathEqualTo("/Items")).withQueryParam("Filters", equalTo("IsPlayed")).willReturn(okJson(polled)),
+        )
+        pollFrom(connectionId, OffsetDateTime.parse("2026-12-10T20:00:00Z"))
+        assertEquals(mapOf("same playback" to 2), poll.poll(connections.find(connectionId)!!).skipped)
+
+        val inbox = loggedIn(mateUser).get("/api/v1/me/suggestions").body
+        assertEquals(1, inbox.size())
+        assertEquals(listOf(1, 2), inbox[0]["episodes"].values().map { it["number"].asInt() })
+    }
+
+    @Test
     fun `unmapped people and unknown titles get nothing, dismiss drops a suggestion`() {
         val (ownerUser, mateUser) = household()
         val (_, token) = jellyfin(loggedIn(ownerUser), mateUser)
@@ -233,7 +303,8 @@ class PlaybackFlowTest : IntegrationsTestBase() {
             ]}
             """.trimIndent()
         server.stubFor(
-            get(urlPathEqualTo("/Users/bbbb0000000000000000000000000001/Items"))
+            get(urlPathEqualTo("/Items"))
+                .withQueryParam("userId", equalTo("bbbb0000000000000000000000000001"))
                 .withQueryParam("Filters", equalTo("IsPlayed"))
                 .willReturn(okJson(items)),
         )
@@ -316,5 +387,10 @@ class PlaybackFlowTest : IntegrationsTestBase() {
         assertEquals(listOf("1", "7"), listed.map { it["serverUserId"].asString() }.sorted())
         link(owner, id, "7", mate)
         return id to token!!
+    }
+
+    private companion object {
+        const val REPORTS = 4
+        const val FILMS = 10
     }
 }

@@ -64,10 +64,28 @@ data class RawPlay(
     val showServerId: String? = null,
     val season: Int? = null,
     val number: Int? = null,
+    /** The last episode when one file holds more (S01E04-E05). */
+    val lastNumber: Int? = null,
     val playedAt: Instant,
     /** Scrobbled, or stopped at 90 % or more. */
     val finished: Boolean,
-)
+) {
+    /** One play per episode in the file. */
+    fun perEpisode(): List<RawPlay> {
+        val first = number ?: return listOf(this)
+        val numbers = first..(lastNumber ?: first)
+        return if (numbers.count() in 2..MAX_IN_FILE) {
+            numbers.map { copy(number = it, lastNumber = null) }
+        } else {
+            listOf(this)
+        }
+    }
+
+    private companion object {
+        /** More than this in one file is a numbering mistake. */
+        const val MAX_IN_FILE = 10
+    }
+}
 
 /** What Lijstr needs from Jellyfin and Plex. */
 interface MediaServer {

@@ -38,6 +38,9 @@ sealed interface WebhookEvent {
 object JellyfinWebhook {
     private val PLAY_TYPES = setOf("Movie", "Episode")
 
+    /** `UserDataSaved` also comes for a favourite or a rating on something seen long ago. */
+    private val PLAY_REASONS = setOf(null, "PlaybackFinished", "TogglePlayed")
+
     fun parse(
         json: JsonNode,
         now: Instant,
@@ -50,18 +53,19 @@ object JellyfinWebhook {
             }
 
             // "Mark played" in a client.
-            type == "UserDataSaved" && itemType in PLAY_TYPES && bool(json, "Played") == true -> {
+            type == "UserDataSaved" && itemType in PLAY_TYPES && bool(json, "Played") == true &&
+                json.text("SaveReason") in PLAY_REASONS -> {
                 WebhookEvent.Played(type, play(json, now, true))
             }
 
             type == "ItemAdded" && itemType == "Episode" -> {
-                WebhookEvent.Added(type, null, json.text("SeriesId"))
+                WebhookEvent.Added(type, null, id(json, "SeriesId"))
             }
 
             type == "ItemAdded" && itemType in setOf("Movie", "Series") -> {
                 WebhookEvent.Added(
                     type,
-                    LibraryEntry(json.text("ItemId")!!, itemType == "Series", ids(json), now),
+                    LibraryEntry(id(json, "ItemId")!!, itemType == "Series", ids(json), now),
                     null,
                 )
             }
@@ -79,13 +83,14 @@ object JellyfinWebhook {
     ): RawPlay {
         val episode = json.text("ItemType") == "Episode"
         return RawPlay(
-            serverUserId = json.text("UserId").orEmpty().replace("-", ""),
-            serverItemId = json.text("ItemId").orEmpty().replace("-", ""),
+            serverUserId = id(json, "UserId").orEmpty(),
+            serverItemId = id(json, "ItemId").orEmpty(),
             episode = episode,
             ids = ids(json),
-            showServerId = json.text("SeriesId")?.replace("-", "").takeIf { episode },
+            showServerId = id(json, "SeriesId").takeIf { episode },
             season = int(json, "SeasonNumber"),
             number = int(json, "EpisodeNumber"),
+            lastNumber = int(json, "EpisodeNumberEnd"),
             playedAt = json.text("UtcTimestamp")?.let(JellyfinServer::instant) ?: now,
             finished = finished,
         )
@@ -104,6 +109,12 @@ object JellyfinWebhook {
             json.text("Provider_imdb"),
             json.text("Provider_tvdb")?.toLongOrNull(),
         )
+
+    /** The API writes ids without dashes, older plugins with. */
+    private fun id(
+        json: JsonNode,
+        field: String,
+    ) = json.text(field)?.replace("-", "")
 
     // The plugin sends some values as strings, depending on version and template.
     private fun bool(

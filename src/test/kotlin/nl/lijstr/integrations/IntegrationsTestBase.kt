@@ -89,7 +89,7 @@ abstract class IntegrationsTestBase : IntegrationTest() {
 
     protected fun stubJellyfinBasics(users: List<Pair<String, String>>) {
         server.stubFor(
-            get("/System/Info").withHeader("X-Emby-Token", equalTo(API_KEY)).willReturn(
+            get("/System/Info").withHeader("Authorization", equalTo("MediaBrowser Token=\"$API_KEY\"")).willReturn(
                 okJson("""{"Id":"jf-server-1","ServerName":"testserver","Version":"10.10.7"}"""),
             ),
         )

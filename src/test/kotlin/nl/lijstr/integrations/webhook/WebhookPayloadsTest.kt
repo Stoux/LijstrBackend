@@ -63,6 +63,21 @@ class WebhookPayloadsTest {
     }
 
     @Test
+    fun `a jellyfin favourite or rating on something seen before is not a play`() {
+        fun saved(reason: String) =
+            JellyfinWebhook.parse(
+                ServerHttp.MAPPER.readTree(
+                    """{"NotificationType":"UserDataSaved","ItemType":"Movie","ItemId":"m1","UserId":"u1",
+                        "Played":true,"SaveReason":"$reason"}""",
+                ),
+                now,
+            )
+        assertIs<WebhookEvent.Ignored>(saved("UpdateUserRating"))
+        assertIs<WebhookEvent.Played>(saved("TogglePlayed"))
+        assertIs<WebhookEvent.Played>(saved("PlaybackFinished"))
+    }
+
+    @Test
     fun `jellyfin item added becomes a library entry, an episode only names its show`() {
         val movie = assertIs<WebhookEvent.Added>(JellyfinWebhook.parse(load("jellyfin-item-added"), now))
         assertEquals("aaaa000000000000000000000000m002", movie.entry!!.serverItemId)

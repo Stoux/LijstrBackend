@@ -3,12 +3,12 @@ package nl.lijstr.integrations.server
 import tools.jackson.databind.JsonNode
 import java.time.Instant
 
-/** Jellyfin 10.10+ REST API with an API key (`X-Emby-Token`). */
+/** Jellyfin 10.10+ REST API with an API key. Not `X-Emby-Token`: Jellyfin 12 refuses that one. */
 class JellyfinServer(
     private val http: ServerHttp,
 ) : MediaServer {
     constructor(baseUrl: String, apiKey: String, policy: HostPolicy) :
-        this(ServerHttp(baseUrl, mapOf("X-Emby-Token" to apiKey), policy))
+        this(ServerHttp(baseUrl, mapOf("Authorization" to "MediaBrowser Token=\"$apiKey\""), policy))
 
     override fun test(): ServerInfo {
         val info = http.get("/System/Info")
@@ -39,6 +39,7 @@ class JellyfinServer(
             .flatMap { user ->
                 val query =
                     mapOf(
+                        "userId" to user,
                         "Recursive" to true,
                         "IncludeItemTypes" to "Movie,Episode",
                         "Filters" to "IsPlayed",
@@ -48,7 +49,7 @@ class JellyfinServer(
                         "Limit" to POLL_LIMIT,
                     )
                 http
-                    .get("/Users/$user/Items", query)
+                    .get("/Items", query)
                     .items("Items")
                     .mapNotNull { play(user, it) }
                     .takeWhile { it.playedAt.isAfter(since) }
@@ -74,6 +75,7 @@ class JellyfinServer(
             showServerId = item.text("SeriesId").takeIf { episode },
             season = item.get("ParentIndexNumber")?.asInt(),
             number = item.get("IndexNumber")?.asInt(),
+            lastNumber = item.get("IndexNumberEnd")?.asInt(),
             playedAt = playedAt,
             finished = true,
         )
