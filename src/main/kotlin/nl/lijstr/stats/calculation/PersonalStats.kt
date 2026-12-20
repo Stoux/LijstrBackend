@@ -152,7 +152,9 @@ object PersonalStatsCalc {
                 .toSet()
         val episodes = watches.filter { it.show && it.episodeId != null }
         return Kpis(
-            minutes = watches.filter { it.date != null }.sumOf { it.minutes },
+            // Undated watches (old Lijstr) only reach here under all: a film yes counts once.
+            // A whole-show watch without episodes has no real runtime, so it stays out.
+            minutes = watches.filter { it.date != null || !it.show || it.episodeId != null }.sumOf { it.minutes },
             films = filmIds.size,
             filmsScored = filmIds.count { it in scoredFilms },
             rewatches = rewatches(facts.watches, films),

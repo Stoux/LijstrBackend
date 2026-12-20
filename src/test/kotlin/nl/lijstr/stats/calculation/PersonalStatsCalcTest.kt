@@ -104,10 +104,10 @@ class PersonalStatsCalcTest {
     }
 
     @Test
-    fun `films only, all time, undated films count as seen but not in minutes`() {
+    fun `films only, all time, an undated film counts once in minutes`() {
         val s = PersonalStatsCalc.compute(facts, Period.ALL, StatsType.MOVIE, TODAY)
         assertEquals(3, s.kpis.films)
-        assertEquals(320, s.kpis.minutes)
+        assertEquals(420, s.kpis.minutes)
         assertEquals(listOf("2024", "2025", "2026"), s.buckets.map { it.key })
         assertNull(s.records.binge)
         assertEquals(0 to 0, s.records.finished to s.records.stopped)

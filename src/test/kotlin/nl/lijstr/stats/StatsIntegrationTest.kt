@@ -157,7 +157,7 @@ class StatsIntegrationTest : IntegrationTest() {
 
         val all = me.get("/api/v1/me/stats?period=all").body["stats"]["kpis"]
         assertEquals(3, all["films"].asInt())
-        assertEquals(220, all["minutes"].asInt())
+        assertEquals(320, all["minutes"].asInt())
         assertEquals(4, all["scored"].asInt())
     }
 
