@@ -1,6 +1,8 @@
 package nl.lijstr.social
 
+import nl.lijstr.identity.Permission
 import nl.lijstr.support.ApiClient
+import nl.lijstr.support.Fixtures
 import nl.lijstr.support.IntegrationTest
 import org.junit.jupiter.api.Test
 import tools.jackson.databind.node.ObjectNode
@@ -248,6 +250,76 @@ class SocialIntegrationTest : IntegrationTest() {
         assertEquals(3, inbox.body["counts"]["yours"].asInt())
         assertEquals(1, with.body["items"].size())
         assertTrue(with.body["items"][0]["ref"]["suggestionId"].isNumber)
+    }
+
+    @Test
+    fun `a mention in a review notifies once, also after an edit, a rewatch or undo`() {
+        val me = fixtures.user()
+        val kim = fixtures.user()
+        val bas = fixtures.user()
+        val stranger = fixtures.user()
+        fixtures.group(members = arrayOf(me, kim, bas))
+        val film = fixtures.movie("Noemfilm")
+        val api = loggedIn(me)
+
+        fun review(
+            mode: String,
+            text: String,
+        ) = api
+            .post(
+                "/api/v1/titles/$film/log",
+                mapOf("mode" to mode, "rating" to mapOf("s" to 8.0, "review" to text, "spoiler" to true)),
+            ).body["undo"]
+            .asString()
+
+        fun mentions(user: Fixtures.User) =
+            loggedIn(user)
+                .get("/api/v1/me/inbox")
+                .body["items"]
+                .values()
+                .filter { it["kind"].asString() == "mention" }
+
+        val undo = review("new", "Voor @${kim.username} en @${stranger.username}")
+        assertEquals(200, api.post("/api/v1/undo/$undo", null).status)
+        assertTrue(mentions(kim).single()["ref"]["bodyMd"].isNull)
+        review("new", "Voor @${kim.username}")
+        val item = mentions(kim).single()
+        assertEquals("Voor @${kim.username}", item["ref"]["bodyMd"].asString())
+        assertTrue(item["ref"]["spoiler"].asBoolean())
+        assertEquals(listOf(me.id), item["actors"].values().map { it["id"].asLong() })
+        loggedIn(kim).post("/api/v1/me/inbox/read", null)
+
+        review("edit", "Toch voor @${kim.username} en @${bas.username}")
+        review("new", "Weer gezien, @${kim.username} en @${bas.username}")
+
+        assertEquals(1, mentions(kim).size)
+        assertTrue(mentions(kim).single()["read"].asBoolean())
+        assertEquals(1, mentions(bas).size)
+        assertEquals(0, mentions(stranger).size)
+    }
+
+    @Test
+    fun `a mention in a season review is a spoiler until you've seen the season`() {
+        val both = setOf(Permission.MOVIES, Permission.SHOWS)
+        val me = fixtures.user(permissions = both)
+        val kim = fixtures.user(permissions = both)
+        fixtures.group(members = arrayOf(me, kim))
+        val show = fixtures.show("Noemserie")
+        val kimApi = loggedIn(kim)
+        loggedIn(me).post(
+            "/api/v1/shows/${show.id}/log",
+            mapOf("mode" to "new", "season" to 1, "rating" to mapOf("s" to 7.0, "review" to "Kijk, @${kim.username}")),
+        )
+
+        fun ref() = kimApi.get("/api/v1/me/inbox").body["items"][0]["ref"]
+
+        assertEquals(1, ref()["season"].asInt())
+        assertTrue(ref()["spoiler"].asBoolean())
+        kimApi.put(
+            "/api/v1/shows/${show.id}/seasons",
+            mapOf("states" to listOf(mapOf("n" to 1, "state" to "all"))),
+        )
+        assertFalse(ref()["spoiler"].asBoolean())
     }
 
     @Test

@@ -10,6 +10,7 @@ import nl.lijstr.identity.CurrentUsers
 import nl.lijstr.identity.UserDirectory
 import nl.lijstr.identity.UserRef
 import nl.lijstr.opinions.SocialReads
+import nl.lijstr.opinions.Spot
 import nl.lijstr.platform.error.ApiException
 import nl.lijstr.platform.error.ErrorCode
 import nl.lijstr.social.calculation.InboxActors
@@ -43,7 +44,10 @@ data class InboxEntry(
     val more: Int,
     val title: TitleCard?,
     val episode: Ep?,
-    /** Kind specific (see m5-social.md); reply / mention also carry `bodyMd` and what it answers, `answeredMd`. */
+    /**
+     * Kind specific (see m5-social.md); reply / mention also carry `bodyMd` (the comment or review),
+     * `spoiler` when it's marked as one or past your progress, and what it answers, `answeredMd`.
+     */
     val ref: Map<String, Any?>,
 )
 
@@ -161,20 +165,42 @@ class InboxController(
         return ResponseEntity.noContent().build()
     }
 
-    /** Adds the comment as it reads now: gone once deleted or hidden. */
+    /** Adds the comment or review as it reads now: gone once deleted or hidden. */
     private fun withBodies(
         refs: Map<Long, Map<String, Any?>>,
         userId: Long,
     ): Map<Long, Map<String, Any?>> {
-        val ids = refs.values.mapNotNull { (it["commentId"] as? Number)?.toLong() }.toSet()
+        val ids = refs.values.mapNotNull { it.id("commentId") }.toSet()
         val bodies = reads.comments(ids, userId)
         val answered = reads.answered(ids)
+        val reviews = reads.ratings(refs.values.mapNotNull { it.id("ratingId") }.toSet(), userId)
+
+        fun spot(ref: Map<String, Any?>) =
+            reviews[ref.id("ratingId")]?.let { Spot(it.titleId, (ref["season"] as? Number)?.toInt(), null) }
+        val gated = reads.gated(userId, refs.values.mapNotNull(::spot))
         return refs.mapValues { (_, ref) ->
-            (ref["commentId"] as? Number)?.toLong()?.let {
-                ref + ("bodyMd" to bodies[it]?.bodyMd) + ("answeredMd" to answered[it])
-            } ?: ref
+            val comment = ref.id("commentId")
+            val review = ref.id("ratingId")
+            when {
+                comment != null -> {
+                    val body = bodies[comment]
+                    ref + ("bodyMd" to body?.bodyMd) + ("spoiler" to (body?.spoiler == true)) +
+                        ("answeredMd" to answered[comment])
+                }
+
+                review != null -> {
+                    val body = reviews[review]
+                    ref + ("bodyMd" to body?.review) + ("spoiler" to (body?.spoiler == true || spot(ref) in gated))
+                }
+
+                else -> {
+                    ref
+                }
+            }
         }
     }
+
+    private fun Map<String, Any?>.id(key: String): Long? = (this[key] as? Number)?.toLong()
 
     private companion object {
         const val LIMIT_MAX = 100

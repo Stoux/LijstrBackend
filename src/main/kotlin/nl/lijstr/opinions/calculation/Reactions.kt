@@ -10,6 +10,9 @@ data class Reaction(
 /** Reaction rows for display and the bits of comment text the server understands. */
 object Reactions {
     private const val EMOJI_MAX = 16
+
+    /** The emoji made of a digit or letter: 1️⃣ and ℹ️. */
+    private val KEYCAP = Regex("""[0-9]\uFE0F?\u20E3|\u2139\uFE0F?""")
     private val MENTION = Regex("""(?<![\w@])@([A-Za-z0-9._-]{2,32})""")
 
     /** The fixed row first in its own order, then free picks by count; only used emoji show. */
@@ -25,11 +28,12 @@ object Reactions {
     private fun rank(emoji: String): Int =
         SeasonScores.FIXED_REACTIONS.indexOf(emoji).takeIf { it >= 0 } ?: Int.MAX_VALUE
 
-    /** One emoji (or a short ZWJ sequence): no letters or digits. */
+    /** One emoji (or a short ZWJ sequence): no letters or digits, keycaps aside. */
     fun isEmoji(text: String): Boolean =
-        text.isNotBlank() && text.length <= EMOJI_MAX && text.none { it.isLetterOrDigit() }
+        text.isNotBlank() && text.length <= EMOJI_MAX &&
+            (text.none { it.isLetterOrDigit() } || KEYCAP.matches(text))
 
-    /** `@username` tokens in a comment, lower-cased; an e-mail address isn't one. */
+    /** `@username` tokens in a comment or review, lower-cased; an e-mail address isn't one. */
     fun mentions(body: String): Set<String> =
         MENTION.findAll(body).map { it.groupValues[1].trimEnd('.').lowercase() }.toSet()
 }

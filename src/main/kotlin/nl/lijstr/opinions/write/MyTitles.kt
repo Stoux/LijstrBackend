@@ -9,7 +9,6 @@ import nl.lijstr.catalog.Catalog
 import nl.lijstr.identity.UserDirectory
 import nl.lijstr.identity.UserRef
 import nl.lijstr.opinions.OpinionChanged
-import nl.lijstr.opinions.RatingSaved
 import nl.lijstr.opinions.TitleRewatched
 import nl.lijstr.opinions.WishAdded
 import nl.lijstr.opinions.calculation.Answer
@@ -110,6 +109,7 @@ class MyTitles(
     private val watches: Watches,
     private val users: UserDirectory,
     private val hints: ImportHints,
+    private val ratingEvents: RatingEvents,
     private val transactions: TransactionTemplate,
     private val events: ApplicationEventPublisher,
     private val clock: Clock,
@@ -216,20 +216,7 @@ class MyTitles(
                 empty -> null.also { store.deleteLatest(userId, titleId) }
                 else -> store.editLatest(userId, titleId, requireNotNull(rating), now)
             }
-        saved?.let {
-            val record = it.record
-            events.publishEvent(
-                RatingSaved(
-                    userId,
-                    titleId,
-                    null,
-                    record.id,
-                    record.score?.toDouble(),
-                    !record.review.isNullOrBlank(),
-                    it.fresh,
-                ),
-            )
-        }
+        saved?.let { ratingEvents.saved(userId, titleId, null, it) }
     }
 
     fun changeWatch(

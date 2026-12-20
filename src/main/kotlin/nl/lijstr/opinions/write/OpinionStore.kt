@@ -28,6 +28,8 @@ data class OpinionRows(
 data class SavedRating(
     val record: RatingRecord,
     val fresh: Boolean,
+    /** The version a fresh one took over from. */
+    val replaces: Long? = null,
 )
 
 /** `title_state` + `rating` rows; [seasonId] null = the title itself, else a season of a show. */
@@ -79,10 +81,11 @@ class OpinionStore(
         now: OffsetDateTime,
         seasonId: Long? = null,
     ): SavedRating {
-        latest(userId, titleId, seasonId)?.let {
-            it.latest = false
-            it.supersededAt = now
-            it.store()
+        val before = latest(userId, titleId, seasonId)
+        before?.apply {
+            latest = false
+            supersededAt = now
+            store()
         }
         val record =
             db.newRecord(RATING).apply {
@@ -94,7 +97,7 @@ class OpinionStore(
                 createdAt = now
                 store()
             }
-        return SavedRating(record, fresh = true)
+        return SavedRating(record, fresh = true, replaces = before?.id)
     }
 
     /** Fixes the current version in place (same viewing, marked "bewerkt"); creates one when there's none. */

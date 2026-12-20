@@ -10,6 +10,8 @@ data class RatingSaved(
     val score: Double?,
     val review: Boolean,
     val fresh: Boolean,
+    /** The people newly @-mentioned in the review. */
+    val mentioned: Set<Long>,
 )
 
 /** A comment was posted or edited; [mentioned] = the people newly @-mentioned by it. */

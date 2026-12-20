@@ -94,13 +94,15 @@ class Feedback(
 
     /**
      * Stores the people [body] mentions (yourself and strangers left out) for [target] / [id];
-     * returns who is new compared to before, so an edit only notifies the added ones.
+     * returns who is new compared to before, so an edit only notifies the added ones. [replaces]: the
+     * review version this one took over from, whose people were told already.
      */
     fun mention(
         author: Long,
         target: FeedbackTarget,
         id: Long,
         body: String,
+        replaces: Long? = null,
     ): Set<Long> {
         val allowed = coMembers.coMemberIds(author)
         val now =
@@ -109,12 +111,7 @@ class Feedback(
                 .mapNotNull(users::idOf)
                 .filter { it != author && it in allowed }
                 .toSet()
-        val before =
-            db
-                .select(MENTION.USER_ID)
-                .from(MENTION)
-                .where(MENTION.SOURCE.eq(target.code), MENTION.SOURCE_ID.eq(id))
-                .fetchSet(MENTION.USER_ID)
+        val before = mentioned(target, id)
         db
             .deleteFrom(MENTION)
             .where(MENTION.SOURCE.eq(target.code), MENTION.SOURCE_ID.eq(id), MENTION.USER_ID.notIn(now))
@@ -127,8 +124,18 @@ class Feedback(
                 .set(MENTION.USER_ID, it)
                 .execute()
         }
-        return now - before
+        return now - before - replaces?.let { mentioned(target, it) }.orEmpty()
     }
+
+    private fun mentioned(
+        target: FeedbackTarget,
+        id: Long,
+    ): Set<Long> =
+        db
+            .select(MENTION.USER_ID)
+            .from(MENTION)
+            .where(MENTION.SOURCE.eq(target.code), MENTION.SOURCE_ID.eq(id))
+            .fetchSet(MENTION.USER_ID)
 
     /** Who is mentioned per source id. */
     fun mentions(

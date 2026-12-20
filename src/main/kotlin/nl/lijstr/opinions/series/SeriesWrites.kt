@@ -5,7 +5,6 @@ import com.github.benmanes.caffeine.cache.Cache
 import com.github.benmanes.caffeine.cache.Caffeine
 import nl.lijstr.opinions.EpisodesWatched
 import nl.lijstr.opinions.OpinionChanged
-import nl.lijstr.opinions.RatingSaved
 import nl.lijstr.opinions.ReactionAdded
 import nl.lijstr.opinions.ShowStatusChanged
 import nl.lijstr.opinions.calculation.Answer
@@ -13,6 +12,7 @@ import nl.lijstr.opinions.calculation.ScoreKind
 import nl.lijstr.opinions.calculation.Scores
 import nl.lijstr.opinions.write.LogMode
 import nl.lijstr.opinions.write.OpinionStore
+import nl.lijstr.opinions.write.RatingEvents
 import nl.lijstr.opinions.write.RatingInput
 import nl.lijstr.platform.error.ApiException
 import nl.lijstr.platform.error.ErrorCode
@@ -72,6 +72,7 @@ class SeriesWrites(
     private val watches: EpisodeWatches,
     private val episodeOpinions: EpisodeOpinions,
     private val store: OpinionStore,
+    private val ratingEvents: RatingEvents,
     private val progress: SeriesProgress,
     private val scoring: ShowScoring,
     private val myShows: MyShows,
@@ -268,13 +269,7 @@ class SeriesWrites(
                     store.editLatest(userId, titleId, rating, now, season.second)
                 }
             }
-        saved?.let {
-            val record = it.record
-            val review = !record.review.isNullOrBlank()
-            events.publishEvent(
-                RatingSaved(userId, titleId, season.first, record.id, record.score?.toDouble(), review, it.fresh),
-            )
-        }
+        saved?.let { ratingEvents.saved(userId, titleId, season.first, it) }
     }
 
     /** [status] / [includeSpecials]: absent = leave, `auto` = back to derived / your default. */

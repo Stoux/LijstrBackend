@@ -6,6 +6,7 @@ import nl.lijstr.groups.permission.VisibilityService
 import nl.lijstr.integrations.PlaybackSuggested
 import nl.lijstr.opinions.BehindNudge
 import nl.lijstr.opinions.CommentPosted
+import nl.lijstr.opinions.RatingSaved
 import nl.lijstr.opinions.ReactionAdded
 import nl.lijstr.opinions.SeriesNudge
 import nl.lijstr.social.calculation.InboxKind
@@ -46,6 +47,18 @@ class InboxWriter(
             }
             (event.mentioned - replied - event.authorId).forEach {
                 notifier.notify(Notice(it, InboxKind.MENTION, event.authorId, event.titleId, ref))
+            }
+        }
+
+    /** @name in a review; taken back and written again, it stays one line. */
+    @TransactionalEventListener(fallbackExecution = true)
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    fun on(event: RatingSaved) =
+        safely("review mention") {
+            val ref = mapOf("ratingId" to event.ratingId, "season" to event.season)
+            val key = "mention:${event.titleId}:${event.season ?: "-"}:${event.userId}"
+            (event.mentioned - event.userId).forEach {
+                notifier.notify(Notice(it, InboxKind.MENTION, event.userId, event.titleId, ref, key))
             }
         }
 

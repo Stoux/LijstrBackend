@@ -22,6 +22,9 @@ class ReactionsTest {
     fun `emoji only, and mentions are usernames not e-mail addresses`() {
         assertTrue(Reactions.isEmoji("🔥"))
         assertTrue(Reactions.isEmoji("👩‍👩‍👧"))
+        assertTrue(Reactions.isEmoji("1️⃣"))
+        assertTrue(Reactions.isEmoji("ℹ️"))
+        assertFalse(Reactions.isEmoji("1"))
         assertFalse(Reactions.isEmoji("ok"))
         assertFalse(Reactions.isEmoji(" "))
         assertEquals(
