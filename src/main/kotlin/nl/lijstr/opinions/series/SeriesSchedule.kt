@@ -7,7 +7,6 @@ import nl.lijstr.catalog.Airing
 import nl.lijstr.catalog.Catalog
 import nl.lijstr.catalog.Lang
 import nl.lijstr.catalog.ShowCatalog
-import nl.lijstr.identity.ReviewerPins
 import nl.lijstr.identity.UserGroupsLookup
 import nl.lijstr.opinions.calculation.Answer
 import nl.lijstr.platform.jooq.Tables.TITLE_STATE
@@ -64,7 +63,7 @@ enum class Layer(
     /** New seasons of shows you stopped or archived. */
     RETURNING("returning"),
 
-    /** What your reviewers watch. */
+    /** What the people in your groups watch (the `reviewers` name stays for the API). */
     REVIEWERS("reviewers"),
     ;
 
@@ -102,7 +101,6 @@ class SeriesSchedule(
     private val catalog: Catalog,
     private val progress: SeriesProgress,
     private val watches: EpisodeWatches,
-    private val pins: ReviewerPins,
     private val groups: UserGroupsLookup,
 ) {
     fun upNext(
@@ -161,10 +159,10 @@ class SeriesSchedule(
         specials: Boolean,
         lang: Lang,
     ): Calendar {
-        val reviewers = pins.of(userId).ifEmpty { groups.coMemberIds(userId).toList() }
+        val group = groups.coMemberIds(userId)
         val mine = candidates(userId)
         val wish = wished(userId)
-        val theirs = reviewers.flatMap { watches.showsOf(it) }.toSet()
+        val theirs = group.flatMap { watches.showsOf(it) }.toSet()
         val titles = (mine + wish + theirs).distinct()
         val people = progress.of(listOf(userId), titles)
         val facts = progress.facts(titles)
