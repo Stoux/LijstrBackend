@@ -17,6 +17,7 @@ import nl.lijstr.support.ApiClient
 import org.jooq.JSONB
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
+import java.time.Duration
 import java.time.OffsetDateTime
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -68,6 +69,22 @@ class LibraryAndRequestTest : IntegrationsTestBase() {
         assertEquals(forMate.keys, library.serverAvailability(titles, ownerUser.id).keys)
         assertEquals(emptyMap(), library.serverAvailability(titles, fixtures.user("Buiten Staander").id))
         assertEquals(emptyMap(), library.serverAvailability(emptyList(), mateUser.id))
+    }
+
+    @Test
+    fun `a new connection scans its library straight away`() {
+        val (ownerUser, mateUser) = household()
+        val (movieId, movieTmdb) = movie()
+        stubLibrary("""{"Id":"m1","Type":"Movie","ProviderIds":{"Tmdb":"$movieTmdb"}}""")
+
+        val (connectionId, _) = jellyfin(loggedIn(ownerUser), mateUser)
+
+        val deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos()
+        while (library.serverAvailability(listOf(movieId), mateUser.id).isEmpty() && System.nanoTime() < deadline) {
+            Thread.sleep(50)
+        }
+        assertEquals(setOf(movieId), library.serverAvailability(listOf(movieId), mateUser.id).keys)
+        assertTrue(loggedIn(ownerUser).get("/api/v1/connections/$connectionId").body["lastSyncAt"].isString)
     }
 
     @Test

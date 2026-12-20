@@ -2,6 +2,7 @@ package nl.lijstr.integrations.connection
 
 import nl.lijstr.groups.permission.VisibilityService
 import nl.lijstr.identity.CurrentUser
+import nl.lijstr.integrations.library.ConnectionPointed
 import nl.lijstr.integrations.secret.SecretBox
 import nl.lijstr.integrations.secret.WebhookTokens
 import nl.lijstr.integrations.server.ConnectionKind
@@ -14,6 +15,7 @@ import nl.lijstr.platform.audit.AuditLog
 import nl.lijstr.platform.audit.AuditTarget
 import nl.lijstr.platform.error.ApiException
 import nl.lijstr.platform.error.ErrorCode
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Service
 
 /** A freshly made or regenerated webhook URL; the token in it is never shown again. */
@@ -34,6 +36,7 @@ class ConnectionService(
     private val visibility: VisibilityService,
     private val properties: LijstrProperties,
     private val audit: AuditLog,
+    private val events: ApplicationEventPublisher,
 ) {
     /** The wizard's "Verbinding testen": nothing is stored. */
     fun test(
@@ -42,7 +45,7 @@ class ConnectionService(
         apiKey: String,
     ): ServerInfo = servers.test(kind, baseUrl, apiKey)
 
-    /** Saves only after a passing test; media servers get a webhook URL. */
+    /** Saves only after a passing test; media servers get a webhook URL and a first library scan. */
     fun create(
         owner: CurrentUser,
         kind: ConnectionKind,
@@ -65,6 +68,7 @@ class ConnectionService(
                     ConnectionSettings(serverId = info.serverId),
                 ),
             )
+        events.publishEvent(ConnectionPointed(id))
         return store.find(id)!! to token?.let(::webhookUrl)
     }
 
@@ -75,7 +79,7 @@ class ConnectionService(
         id: Long,
     ): Connection = store.find(id)?.takeIf { it.ownerId == owner.id } ?: throw ApiException(ErrorCode.NOT_FOUND)
 
-    /** A new URL or key is tested before it's stored. */
+    /** A new URL or key is tested before it's stored, and scanned again: it may be another library. */
     fun update(
         owner: CurrentUser,
         id: Long,
@@ -88,6 +92,7 @@ class ConnectionService(
             val settings = (change.settings ?: c.settings).copy(serverId = info.serverId)
             store.update(id, change.name?.trim(), change.baseUrl, change.apiKey, change.autoLog, settings)
             store.markOk(id)
+            events.publishEvent(ConnectionPointed(id))
         } else {
             store.update(
                 id,
