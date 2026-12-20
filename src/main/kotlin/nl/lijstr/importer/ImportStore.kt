@@ -1,5 +1,6 @@
 package nl.lijstr.importer
 
+import nl.lijstr.platform.jooq.Tables.ACTIVITY
 import nl.lijstr.platform.jooq.Tables.APP_USER
 import nl.lijstr.platform.jooq.Tables.COMMENT
 import nl.lijstr.platform.jooq.Tables.FIELD_HISTORY
@@ -22,8 +23,10 @@ import org.jooq.DSLContext
 import org.jooq.Field
 import org.jooq.JSONB
 import org.jooq.Table
+import org.jooq.impl.DSL
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
+import java.time.temporal.ChronoUnit
 
 /**
  * Writes an [ImportPlan] into Postgres. User data is truncated and written whole every run (also how
@@ -33,7 +36,8 @@ class ImportStore(
     private val dsl: DSLContext,
     private val json: (Any) -> String,
 ) {
-    private val now = OffsetDateTime.now(ZoneOffset.UTC)
+    // Postgres keeps microseconds; the activity step finds the undated rows by this exact value.
+    private val now = OffsetDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.MICROS)
 
     /** Unmatched movies an admin already resolved: a re-run attaches their opinions and keeps the row. */
     fun resolutions(): List<UnmatchedTitleRecord> =
@@ -59,6 +63,7 @@ class ImportStore(
             writeWatchesAndComments(db, plan, titles)
             writeLists(db, plan, titles, groupId)
             writeRest(db, plan, titles)
+            writeActivity(db, groupId)
             writeUnmatched(db, PendingOpinions.split(plan, unmatched.map { it.movieId }.toSet()), unmatched)
             resetSequences(db)
         }
@@ -275,6 +280,60 @@ class ImportStore(
         )
     }
 
+    /**
+     * The old history in the feed, each line on its own date: every score and review version, the
+     * films someone added, and the comments. Rows that got the run's time for lack of a date stay out.
+     */
+    private fun writeActivity(
+        db: DSLContext,
+        groupId: Long,
+    ) {
+        val reviewed = RATING.REVIEW.isNotNull.and(DSL.trim(RATING.REVIEW).ne(""))
+        db
+            .insertInto(ACTIVITY, ACTIVITY.ACTOR_ID, ACTIVITY.KIND, ACTIVITY.TITLE_ID, ACTIVITY.RATING_ID, ACTIVITY.AT)
+            .select(
+                db
+                    .select(
+                        RATING.USER_ID,
+                        DSL.`when`(reviewed, DSL.inline(REVIEW_KIND)).otherwise(DSL.inline(RATING_KIND)),
+                        RATING.TITLE_ID,
+                        RATING.ID,
+                        RATING.CREATED_AT,
+                    ).from(RATING)
+                    .where(RATING.CREATED_AT.ne(now), RATING.SCORE.isNotNull.or(reviewed)),
+            ).execute()
+        db
+            .insertInto(ACTIVITY, ACTIVITY.ACTOR_ID, ACTIVITY.KIND, ACTIVITY.TITLE_ID, ACTIVITY.GROUP_ID, ACTIVITY.AT)
+            .select(
+                db
+                    .select(
+                        GROUP_TITLE.ADDED_BY,
+                        DSL.inline(ADDED_KIND),
+                        GROUP_TITLE.TITLE_ID,
+                        GROUP_TITLE.GROUP_ID,
+                        GROUP_TITLE.ADDED_AT,
+                    ).from(GROUP_TITLE)
+                    .where(
+                        GROUP_TITLE.GROUP_ID.eq(groupId),
+                        GROUP_TITLE.ADDED_BY.isNotNull,
+                        GROUP_TITLE.ADDED_AT.ne(now),
+                    ),
+            ).execute()
+        db
+            .insertInto(ACTIVITY, ACTIVITY.ACTOR_ID, ACTIVITY.KIND, ACTIVITY.TITLE_ID, ACTIVITY.COMMENT_ID, ACTIVITY.AT)
+            .select(
+                db
+                    .select(
+                        COMMENT.AUTHOR_ID,
+                        DSL.inline(COMMENT_KIND),
+                        COMMENT.TITLE_ID,
+                        COMMENT.ID,
+                        COMMENT.CREATED_AT,
+                    ).from(COMMENT)
+                    .where(COMMENT.CREATED_AT.ne(now)),
+            ).execute()
+    }
+
     private fun writeUnmatched(
         db: DSLContext,
         pending: Map<Long, PendingOpinions>,
@@ -324,6 +383,12 @@ class ImportStore(
         /** The old site showed every review and comment logged out; members-only is per item later. */
         private const val PUBLIC = "public"
         private const val TITLE_ID_FLOOR = 100_000
+
+        /** Feed line kinds, as the social module stores them. */
+        private const val RATING_KIND = "rating"
+        private const val REVIEW_KIND = "review"
+        private const val ADDED_KIND = "group_title_added"
+        private const val COMMENT_KIND = "comment"
     }
 }
 

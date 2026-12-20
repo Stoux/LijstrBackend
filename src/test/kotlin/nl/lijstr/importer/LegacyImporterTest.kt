@@ -13,7 +13,9 @@ import nl.lijstr.catalog.external.tmdb.TmdbGenre
 import nl.lijstr.catalog.external.tmdb.TmdbListItem
 import nl.lijstr.catalog.external.tmdb.TmdbMovie
 import nl.lijstr.catalog.external.tmdb.TmdbPage
+import nl.lijstr.platform.jooq.Tables.ACTIVITY
 import nl.lijstr.platform.jooq.Tables.APP_USER
+import nl.lijstr.platform.jooq.Tables.COMMENT
 import nl.lijstr.platform.jooq.Tables.GROUP_TITLE
 import nl.lijstr.platform.jooq.Tables.LIST
 import nl.lijstr.platform.jooq.Tables.RATING
@@ -217,6 +219,32 @@ class LegacyImporterTest(
         assertEquals(13L to "tt0000013", unmatched.oldMovieId to unmatched.imdbId)
         assertTrue(unmatched.candidates.data().contains("Fixture Concert"))
         assertTrue(unmatched.pending.data().contains("\"score\""))
+    }
+
+    @Test
+    @Order(2)
+    fun `puts the old history in the feed on its own dates`() {
+        val lines = dsl.selectFrom(ACTIVITY).fetch()
+        val byRating = lines.filter { it.ratingId != null }.associateBy { it.ratingId }
+        val annaOn10 =
+            dsl
+                .selectFrom(RATING)
+                .where(RATING.USER_ID.eq(1), RATING.TITLE_ID.eq(10))
+                .orderBy(RATING.CREATED_AT)
+                .fetch()
+        assertEquals(listOf("rating", "review"), annaOn10.map { byRating.getValue(it.id).kind })
+        assertEquals(annaOn10.map { it.createdAt }, annaOn10.map { byRating.getValue(it.id).at })
+        val whyNot = dsl.selectFrom(RATING).where(RATING.USER_ID.eq(1), RATING.TITLE_ID.eq(11)).fetchSingle()
+        assertEquals("review", byRating.getValue(whyNot.id).kind)
+        assertEquals(dsl.fetchCount(RATING), byRating.size)
+
+        val added = dsl.selectFrom(GROUP_TITLE).where(GROUP_TITLE.ADDED_BY.isNotNull).fetch()
+        assertTrue(added.isNotEmpty())
+        assertEquals(
+            added.map { Triple(it.addedBy, it.titleId, it.addedAt) }.toSet(),
+            lines.filter { it.kind == "group_title_added" }.map { Triple(it.actorId, it.titleId, it.at) }.toSet(),
+        )
+        assertEquals(dsl.fetchCount(COMMENT), lines.count { it.kind == "comment" && it.commentId != null })
     }
 
     @Test
