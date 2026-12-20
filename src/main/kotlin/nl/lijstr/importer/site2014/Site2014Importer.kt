@@ -48,21 +48,30 @@ private class Applied(
 
 /**
  * The 2014 PHP site's series (import-mapping.md "2014 site") on top of an imported v3 database: shows
- * by their IMDb id through TMDB, lines of the people in [people] (table prefix → Lijstr user id; the
- * rest are skipped and counted) as hint cards only. A show they all said "nee" to is left out
- * (Leon, 17 Dec). Re-runnable.
+ * by their IMDb id through TMDB, each person's lines as hint cards only. A table belongs to the user
+ * of the same name ([Site2014People]), or to the one in [explicit]; prefixes in [skip] and tables
+ * without a user are skipped and counted. A show they all said "nee" to is left out (Leon, 17 Dec).
+ * Re-runnable.
  */
 class Site2014Importer(
     private val dump: () -> Site2014Data,
     private val sync: CatalogSync,
     private val dsl: DSLContext,
-    private val people: Map<String, Long>,
+    private val explicit: Map<String, Long>,
+    private val skip: Set<String>,
     private val reportDir: Path,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
     fun run(): Site2014Report {
         val all = dump()
+        val candidates =
+            dsl
+                .select(APP_USER.ID, APP_USER.USERNAME, APP_USER.DISPLAY_NAME)
+                .from(APP_USER)
+                .fetch { Candidate(it.value1()!!, it.value2()!!, it.value3()!!) }
+        val match = Site2014People.match(all.rows.keys, candidates, explicit, skip)
+        val people = match.people
         val known =
             dsl
                 .select(APP_USER.ID)
@@ -74,12 +83,16 @@ class Site2014Importer(
         val data = all.copy(shows = all.shows.filter { it.number in wanted })
         val mapped = everyLine.mapValues { (_, rows) -> rows.filter { it.show in wanted } }
         val titles = data.shows.mapNotNull { show -> title(show)?.let { show.number to it } }.toMap()
-        val applied = dsl.transactionResult { tx -> apply(Site2014Writer(tx.dsl()), data, mapped, titles) }
+        val applied = dsl.transactionResult { tx -> apply(Site2014Writer(tx.dsl()), data, mapped, titles, people) }
         val lines = mapped.values.sumOf { it.size }
         val report =
             Site2014Report(
                 counts =
-                    mapOf("shows only answered with nee (left out)" to all.shows.size - data.shows.size) +
+                    mapOf(
+                        "people left out on purpose" to match.skipped,
+                        "people without a Lijstr user (skipped)" to match.unmatched,
+                        "shows only answered with nee (left out)" to all.shows.size - data.shows.size,
+                    ) +
                         counts(data, titles, mapped, applied),
                 checks =
                     listOf(
@@ -104,6 +117,7 @@ class Site2014Importer(
         data: Site2014Data,
         mapped: Map<String, List<Row2014>>,
         titles: Map<Int, Long>,
+        people: Map<String, Long>,
     ): Applied {
         val byNumber = data.shows.associateBy { it.number }
         val kinds = sortedMapOf<String, Int>()

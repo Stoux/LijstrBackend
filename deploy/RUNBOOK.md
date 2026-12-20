@@ -142,14 +142,17 @@ lijstr_import --lijstr.import.run=true --lijstr.import.catalog-only=true
 ```
 
 **Final user import** (cutover step 6): wipes and rebuilds all user data from the dump, the catalog
-stays. Exit code 0 means the report is clean (a dump without a single emoji isn't). Then the 2014 series on top (one
-`--lijstr.import.site2014-people.<2014 table prefix>=<user id>` per person, people not listed are
-skipped):
+stays. Exit code 0 means the report is clean (a dump without a single emoji isn't). Then the 2014 series on top.
+Each 2014 table goes to the user with that username, else the one user with that first name; a table
+without a match is skipped. Leave out the person who left the group with
+`--lijstr.import.site2014-skip=<2014 table prefix>` (comma-separated for more), and only if a table
+matches the wrong user or nobody, add `--lijstr.import.site2014-people.<prefix>=<user id>`. Check
+the report: "people mapped" 4, "shows" 100.
 
 ```sh
 dc stop backend
 lijstr_import --lijstr.import.run=true
-lijstr_import --lijstr.import.run2014=true --lijstr.import.site2014-people.<prefix>=<user id> ...
+lijstr_import --lijstr.import.run2014=true --lijstr.import.site2014-skip=<prefix>
 dc start backend
 ```
 

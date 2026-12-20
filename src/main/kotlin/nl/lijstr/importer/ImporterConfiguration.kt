@@ -34,8 +34,10 @@ data class ImportProperties(
     val catalogOnly: Boolean = false,
     /** The 2014 PHP site's dump, loaded into its own MySQL database (same user and password). */
     val site2014Url: String = "jdbc:mysql://127.0.0.1:3306/lijstr2014",
-    /** 2014 table prefix (the person) to Lijstr user id; people not in here are skipped. */
+    /** 2014 table prefix (the person) to Lijstr user id, for a table that doesn't match a user by name. */
     val site2014People: Map<String, Long> = emptyMap(),
+    /** 2014 table prefixes to leave out (people no longer in the group); give them at run time. */
+    val site2014Skip: Set<String> = emptySet(),
 )
 
 /**
@@ -75,7 +77,8 @@ class ImporterConfiguration {
             dump = { Site2014Dump(p.site2014Url, p.mysqlUser, p.mysqlPassword).read() },
             sync = sync,
             dsl = dsl,
-            people = p.site2014People,
+            explicit = p.site2014People,
+            skip = p.site2014Skip,
             reportDir = p.reportDir,
         )
     }

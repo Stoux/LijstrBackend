@@ -63,7 +63,9 @@ class Site2014ImporterTest(
         assertEquals(listOf("shows matched"), report.checks.filterNot { it.ok }.map { it.name })
         val expected =
             mapOf(
-                // Show 4: Bram said nee, only Kim (no Lijstr user) saw it.
+                "people left out on purpose" to 1,
+                "people without a Lijstr user (skipped)" to 0,
+                // Show 4: Bram said nee, only Kim (left out) saw it.
                 "shows only answered with nee (left out)" to 1,
                 "shows" to 3,
                 "shows on TMDB" to 2,
@@ -138,7 +140,9 @@ class Site2014ImporterTest(
                 { Site2014Dump(mysql.jdbcUrl, mysql.username, mysql.password).read() },
                 sync,
                 dsl,
+                // Explicit: other tests' users share these first names. Kim is left out on purpose.
                 mapOf("anna" to anna.id, "bram" to bram.id),
+                setOf("kim"),
                 Files.createTempDirectory("import-2014"),
             )
         val two = sync.findOrPull(nl.lijstr.catalog.TitleKind.SHOW, 9_000_002)!!
