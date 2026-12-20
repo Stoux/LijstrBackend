@@ -147,7 +147,15 @@ Each 2014 table goes to the user with that username, else the one user with that
 without a match is skipped. Leave out the person who left the group with
 `--lijstr.import.site2014-skip=<2014 table prefix>` (comma-separated for more), and only if a table
 matches the wrong user or nobody, add `--lijstr.import.site2014-people.<prefix>=<user id>`. Check
-the report: "people mapped" 4, "shows" 100.
+the report: "people mapped" 4, "shows" 100. The prefixes are the 2014 table names without `serie`
+(the plain `serie` table is the show list, not a person):
+
+```sh
+docker exec lijstr-import-mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -N -e "show tables like \"%serie\"" lijstr2014'
+```
+
+Rehearsed locally on 21 Dec with the 17 Dec dumps: pre-warm 2 minutes, final import and 2014 run
+under a minute, both reports clean.
 
 ```sh
 dc stop backend
