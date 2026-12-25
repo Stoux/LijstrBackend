@@ -123,7 +123,7 @@ class InviteIntegrationTest : IntegrationTest() {
     @Test
     fun `with two-step login on, an invite for an existing account still asks for the code`() {
         val admin = loggedIn(fixtures.admin())
-        val (groupId, _) = fixtures.group()
+        val (groupId, slug) = fixtures.group()
         val user = fixtures.user()
         val own = loggedIn(user)
         val secret =
@@ -145,8 +145,12 @@ class InviteIntegrationTest : IntegrationTest() {
             )
         assertEquals("totp_required", accepted.errorCode())
         assertEquals(401, browser.get("/api/v1/me").status)
+        // the password alone doesn't use the invite up
+        assertEquals(200, browser.get("/api/v1/invites/${tokenOf(invite)}").status)
         val code = Totp.code(Base32.decode(secret), step + 1)
         assertEquals(200, browser.post("/api/v1/auth/login/code", mapOf("code" to code)).status)
+        val joined = browser.post("/api/v1/invites/${tokenOf(invite)}/accept-existing", emptyMap<String, Any>())
+        assertEquals(slug, joined.body["groups"][0]["slug"].asString(), joined.toString())
     }
 
     @Test

@@ -173,12 +173,15 @@ class InviteService(
         val invite = pendingRecorded(token, ip, newAccount = false)
         val account = accounts.verifyPassword(login, password, ip)
         if (!account.active) refuseDeactivated(ip, account.id)
+        // before the claim: with two-step login on this stops at the code, and the invite stays
+        // open until the code is in and the page accepts again with the session
+        accounts.logIn(account.id, request, response)
         transactions.executeWithoutResult {
             if (!invites.claim(invite.id, account.id, now())) throw invalid("used")
             invite.groupId?.let { groups.addMember(it, account.id) }
         }
         accounts.recordInviteAccept(ip, account.id, success = true)
-        return accounts.logIn(account.id, request, response)
+        return accounts.me(account.id)
     }
 
     fun url(invite: InviteRow): String = properties.link("$INVITE_PATH/${invite.token}")
