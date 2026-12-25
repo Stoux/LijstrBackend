@@ -27,6 +27,11 @@ class ReactionsTest {
         assertFalse(Reactions.isEmoji("1"))
         assertFalse(Reactions.isEmoji("ok"))
         assertFalse(Reactions.isEmoji(" "))
+        assertTrue(Reactions.isEmoji("🇳🇱"))
+        assertTrue(Reactions.isEmoji("#️⃣"))
+        assertTrue(Reactions.isEmoji("👍🏽"))
+        assertFalse(Reactions.isEmoji("<>"))
+        assertFalse(Reactions.isEmoji("!!!"))
         assertEquals(
             setOf("kim", "bas.v"),
             Reactions.mentions("@Kim zag je dit? Ook voor @bas.v. Mail naar iemand@voorbeeld.nl, @x is te kort"),
