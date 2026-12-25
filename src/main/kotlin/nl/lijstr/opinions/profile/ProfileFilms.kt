@@ -56,6 +56,8 @@ data class ProfileTitle(
     /** The review text when the viewer may read it. */
     val review: String?,
     val spoiler: Boolean?,
+    /** On none of the shared groups' lists: only in the owner's own profile. */
+    val ownOnly: Boolean = false,
 )
 
 data class DiaryEntry(
@@ -123,6 +125,7 @@ class ProfileFilms(
                             op.d,
                             reviews[titleId]?.text,
                             reviews[titleId]?.spoiler,
+                            titleId !in onLists,
                         )
                     }
                 }.sortedWith(compareByDescending<ProfileTitle> { it.d }.thenBy { it.title })

@@ -37,6 +37,10 @@ class ProfileSearchIntegrationTest : IntegrationTest() {
                 .map { it["id"].asLong() }
                 .toSet(),
         )
+        assertEquals(
+            mapOf(listed to false, unlisted to true),
+            own.body["titles"].values().associate { it["id"].asLong() to it["ownOnly"].asBoolean() },
+        )
         assertEquals(7.0, own.body["stats"]["avg"].asDouble())
         assertEquals(100, own.body["stats"]["filled"]["pct"].asInt())
         assertEquals(listOf(listed), own.body["diary"].values().map { it["id"].asLong() })

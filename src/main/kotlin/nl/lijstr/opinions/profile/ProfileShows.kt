@@ -49,6 +49,8 @@ data class ProfileShow(
     /** The series review text when the viewer may read it. */
     val review: String?,
     val spoiler: Boolean?,
+    /** On none of the shared groups' lists: only in the owner's own profile. */
+    val ownOnly: Boolean = false,
 )
 
 data class ProfileShowsView(
@@ -115,6 +117,7 @@ class ProfileShows(
                             op,
                             reviews[id]?.text,
                             reviews[id]?.spoiler,
+                            id !in onLists,
                         )
                     }
                 }.sortedWith(compareByDescending<ProfileShow> { it.op.d }.thenBy { it.title })
