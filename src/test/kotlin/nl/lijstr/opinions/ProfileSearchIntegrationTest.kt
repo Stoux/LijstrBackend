@@ -94,6 +94,21 @@ class ProfileSearchIntegrationTest : IntegrationTest() {
     }
 
     @Test
+    fun `search over all kinds puts films and series together, best match first`() {
+        val api = loggedIn(fixtures.user())
+        val film = fixtures.movie("Vlinderkade Nachtwacht", 2021)
+        val show = fixtures.show("Vlinderkade").id
+
+        val all = api.get("/api/v1/search?q=vlinderkade&kind=all").body["local"].values()
+        val films = api.get("/api/v1/search?q=vlinderkade").body["local"].values()
+
+        assertEquals(listOf(show, film), all.map { it["id"].asLong() }.take(2))
+        assertEquals(listOf("show", "movie"), all.map { it["kind"].asString() }.take(2))
+        assertEquals(listOf(film), films.map { it["id"].asLong() })
+        assertEquals("bad_kind", api.get("/api/v1/search?q=vlinderkade&kind=boek").body["reason"].asString())
+    }
+
+    @Test
     fun `people search finds users you can see, without case and accents`() {
         val me = fixtures.user("Zoekmans Zelf")
         val member = fixtures.user("Zoë Zoekmans")

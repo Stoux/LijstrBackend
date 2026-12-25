@@ -40,6 +40,14 @@ class Discovery(
                 TITLE.ORIGINAL_TITLE,
                 TITLE_TEXT.TITLE,
             )
+        val whole =
+            DSL.field(
+                "greatest(similarity({0}, {1}), coalesce(max(similarity({0}, {2})), 0))",
+                Double::class.java,
+                DSL.value(q),
+                TITLE.ORIGINAL_TITLE,
+                TITLE_TEXT.TITLE,
+            )
         val matches =
             DSL
                 .condition("{0} <% {1}", DSL.value(q), TITLE.ORIGINAL_TITLE)
@@ -60,7 +68,8 @@ class Discovery(
                 // Merged-away duplicates only live on as redirects.
                 DSL.notExists(DSL.selectOne().from(TITLE_MERGE).where(TITLE_MERGE.DROPPED_ID.eq(TITLE.ID))),
             ).groupBy(TITLE.ID)
-            .orderBy(score.desc(), TITLE.IMDB_VOTES.desc().nullsLast(), TITLE.ID)
+            // a whole-word tie goes to the closest whole title: "Dark" before "Dark Waters"
+            .orderBy(score.desc(), whole.desc(), TITLE.IMDB_VOTES.desc().nullsLast(), TITLE.ID)
             .limit(limit)
             .fetch(TITLE.ID)
             .filterNotNull()

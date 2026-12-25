@@ -2,6 +2,7 @@ package nl.lijstr.opinions.search
 
 import com.fasterxml.jackson.annotation.JsonInclude
 import io.swagger.v3.oas.annotations.Operation
+import io.swagger.v3.oas.annotations.Parameter
 import io.swagger.v3.oas.annotations.media.Schema
 import io.swagger.v3.oas.annotations.tags.Tag
 import jakarta.validation.Valid
@@ -91,12 +92,17 @@ class SearchController(
     @Operation(operationId = "search", summary = "Our catalog first (typo tolerant), then TMDB for what we don't have")
     fun search(
         @RequestParam q: String,
-        @RequestParam(required = false, defaultValue = "movie") kind: String,
+        @Parameter(
+            description = "movie, show, or all: films and series together, best match first",
+            schema = Schema(allowableValues = ["movie", "show", "all"]),
+        )
+        @RequestParam(required = false, defaultValue = "movie")
+        kind: String,
     ): SearchResult {
         val viewer = currentUsers.require().id
         val query = searchQuery(q)
         val lang = users.langFor(viewer)
-        val titleKind = kindOf(kind)
+        val titleKind = if (kind == ALL_KINDS) null else kindOf(kind)
         val local =
             catalog.search(query, lang, titleKind).map {
                 TitleHit(it.id, null, it.kind.db, it.title, it.subtitle, it.year, it.poster, it.imdb?.toDouble())
@@ -155,6 +161,7 @@ class SearchController(
             ?: throw ApiException(ErrorCode.BAD_REQUEST, "movie or show", "bad_kind")
 }
 
+private const val ALL_KINDS = "all"
 private const val MIN_QUERY = 2
 private const val MAX_QUERY = 100
 
