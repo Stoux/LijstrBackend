@@ -95,13 +95,24 @@ between only added things. If one didn't, restore the dump taken before the depl
 
 ## 5. Backups
 
-The server's own backups cover it; add the volume `lijstr-v3_db-data` (or its folder under
-`/var/lib/docker/volumes/`) to them. Before risky steps (cutover, a big migration) take a dump too:
+The `backup` service writes a `pg_dump` every night at 02:30 to `LIJSTR_BACKUP_DIR` (default
+`deploy/backups/`, `lijstr-<date>-<time>.dump`) and deletes the ones older than
+`LIJSTR_BACKUP_KEEP_DAYS` (14). **Put that folder in the server's own backups**, not the
+`lijstr-v3_db-data` volume: a copy of a running Postgres's data folder may not start again, a dump
+always restores. Before risky steps (cutover, a big migration) take one by hand:
 
 ```sh
-dc exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -Fc lijstr' > lijstr-$(date +%F-%H%M).dump
-# restore: dc stop backend && dc exec -T db sh -c 'pg_restore -U "$POSTGRES_USER" -d lijstr --clean --if-exists' < file.dump && dc start backend
+dc exec backup sh /backup.sh now          # writes backups/lijstr-<date>-<time>.dump
+dc logs backup | tail                     # "backup: wrote ..." every night
+# restore:
+dc stop backend
+dc exec -T db sh -c 'pg_restore -U "$POSTGRES_USER" -d lijstr --clean --if-exists' < backups/<file>.dump
+dc start backend
 ```
+
+Memory: the backend is capped at `LIJSTR_BACKEND_MEMORY` (1536m; the JVM takes 75% as heap),
+Postgres at `LIJSTR_DB_MEMORY` (512m), web at 128m. Lijstr with the full import uses about 450 MB of
+heap and a 50 MB database, so there's room; raise them in `.env` if the VPS has plenty.
 
 ## 6. Importing into production
 

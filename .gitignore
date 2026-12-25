@@ -23,6 +23,7 @@ hs_err_pid*.log
 # Written by deploy/deploy.sh on the server
 /deploy/release.env
 /deploy/.deploy.lock
+/deploy/backups/
 
 # Local DB dumps
 /lijstr.sql

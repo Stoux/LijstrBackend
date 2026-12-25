@@ -26,14 +26,38 @@ services:
       POSTGRES_USER: ${LIJSTR_DB_USER:?set LIJSTR_DB_USER}
       POSTGRES_PASSWORD: ${LIJSTR_DB_PASSWORD:?set LIJSTR_DB_PASSWORD}
     volumes:
-      # Postgres 18 keeps its data in a versioned folder under this path. Add the volume to the server's backups.
+      # Postgres 18 keeps its data in a versioned folder under this path. The `backup` service's
+      # dumps are what the server's backups should take, not this volume.
       - db-data:/var/lib/postgresql
     networks: [data]
+    mem_limit: ${LIJSTR_DB_MEMORY:-512m}
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d lijstr"]
       interval: 10s
       timeout: 3s
       retries: 10
+    logging: *logging
+
+  # A pg_dump every night at 02:30 into LIJSTR_BACKUP_DIR, kept LIJSTR_BACKUP_KEEP_DAYS (backup.sh).
+  backup:
+    image: postgres:18
+    restart: unless-stopped
+    entrypoint: ["sh", "/backup.sh"]
+    environment:
+      TZ: Europe/Amsterdam
+      PGHOST: db
+      PGDATABASE: lijstr
+      PGUSER: ${LIJSTR_DB_USER}
+      PGPASSWORD: ${LIJSTR_DB_PASSWORD}
+      KEEP_DAYS: ${LIJSTR_BACKUP_KEEP_DAYS:-14}
+    volumes:
+      - ./backup.sh:/backup.sh:ro
+      - ${LIJSTR_BACKUP_DIR:-./backups}:/backups
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [data]
+    mem_limit: 256m
     logging: *logging
 
   backend:
@@ -66,6 +90,8 @@ services:
     networks: [app, data]
     # Healthcheck from the image: Actuator on 8091, never published.
     stop_grace_period: 30s
+    # The JVM takes 75% of this as heap; without a limit it would size itself to the whole VPS.
+    mem_limit: ${LIJSTR_BACKEND_MEMORY:-1536m}
     logging: *logging
 
   web:
@@ -90,6 +116,7 @@ services:
       backend:
         condition: service_healthy
     networks: [app, proxy]
+    mem_limit: 128m
     healthcheck:
       test: ["CMD-SHELL", "wget -qO /dev/null http://127.0.0.1/ || exit 1"]
       interval: 15s
