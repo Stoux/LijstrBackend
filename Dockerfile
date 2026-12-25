@@ -28,7 +28,11 @@ COPY --from=build /app.jar app.jar
 RUN java -Djarmode=tools -jar app.jar extract --layers --launcher --destination extracted
 
 FROM eclipse-temurin:25-jre
-RUN groupadd --system lijstr && useradd --system --gid lijstr --no-create-home lijstr
+# OS fixes land in Ubuntu before the base image is rebuilt; pebble (Canonical's service manager) is
+# unused here and carries its own Go CVEs.
+RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/* \
+    && rm -f /usr/bin/pebble \
+    && groupadd --system lijstr && useradd --system --gid lijstr --no-create-home lijstr
 WORKDIR /app
 COPY --from=extract /app/extracted/dependencies/ ./
 COPY --from=extract /app/extracted/spring-boot-loader/ ./
