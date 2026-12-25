@@ -1,12 +1,12 @@
 package nl.lijstr.integrations.connection
 
-import nl.lijstr.integrations.secret.SecretBox
 import nl.lijstr.integrations.server.ConnectionKind
 import nl.lijstr.integrations.server.SeerrDefaults
 import nl.lijstr.integrations.server.ServerHttp
 import nl.lijstr.platform.jooq.Tables.CONNECTION
 import nl.lijstr.platform.jooq.Tables.CONNECTION_ACCESS
 import nl.lijstr.platform.jooq.tables.records.ConnectionRecord
+import nl.lijstr.platform.security.SecretBox
 import org.jooq.DSLContext
 import org.jooq.JSONB
 import org.springframework.stereotype.Component

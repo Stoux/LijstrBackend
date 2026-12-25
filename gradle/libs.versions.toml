@@ -16,6 +16,7 @@ ktlint-gradle = "15.0.1"
 ktlint-cli = "1.8.0"
 detekt = "2.0.0-alpha.8"
 kover = "0.9.11"
+zxing = "3.6.0"
 
 [libraries]
 spring-boot-bom = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "spring-boot" }
@@ -35,6 +36,7 @@ postgresql = { module = "org.postgresql:postgresql" }
 jackson-module-kotlin = { module = "tools.jackson.module:jackson-module-kotlin" }
 kotlin-reflect = { module = "org.jetbrains.kotlin:kotlin-reflect" }
 caffeine = { module = "com.github.ben-manes.caffeine:caffeine" }
+zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
 # The legacy MySQL dump, importer only.
 mysql = { module = "com.mysql:mysql-connector-j" }
 spring-modulith-starter-core = { module = "org.springframework.modulith:spring-modulith-starter-core" }

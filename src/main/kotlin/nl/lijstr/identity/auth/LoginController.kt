@@ -7,6 +7,7 @@ import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
 import jakarta.validation.Valid
 import jakarta.validation.constraints.NotBlank
+import jakarta.validation.constraints.Size
 import nl.lijstr.identity.Me
 import nl.lijstr.identity.account.MeService
 import nl.lijstr.platform.error.ApiException
@@ -23,16 +24,24 @@ data class LoginRequest(
     @field:Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED) val rememberMe: Boolean = false,
 )
 
+data class LoginCodeRequest(
+    @field:NotBlank @field:Size(max = 32) val code: String,
+)
+
 @RestController
 @Tag(name = "auth")
 class LoginController(
     private val passwordCheck: PasswordCheck,
     private val attempts: LoginAttempts,
     private val sessionLogin: SessionLogin,
+    private val passwordLogins: PasswordLogins,
     private val meService: MeService,
 ) {
     @PostMapping("/auth/login")
-    @Operation(operationId = "login", summary = "Log in with username or e-mail and password")
+    @Operation(
+        operationId = "login",
+        summary = "Log in with username or e-mail and password; `totp_required` when the code comes next",
+    )
     fun login(
         @Valid @RequestBody body: LoginRequest,
         request: HttpServletRequest,
@@ -45,9 +54,20 @@ class LoginController(
             throw ApiException(ErrorCode.ACCOUNT_DEACTIVATED)
         }
         attempts.record(AttemptKind.LOGIN, body.login.trim(), user.id, ip, success = true)
-        sessionLogin.logIn(user, body.rememberMe, request, response)
+        passwordLogins.complete(user, body.rememberMe, request, response)
         return meService.me(user.id)
     }
+
+    @PostMapping("/auth/login/code")
+    @Operation(
+        operationId = "loginCode",
+        summary = "The second step after `totp_required`: a code from the app or a recovery code",
+    )
+    fun code(
+        @Valid @RequestBody body: LoginCodeRequest,
+        request: HttpServletRequest,
+        response: HttpServletResponse,
+    ): Me = meService.me(passwordLogins.finish(body.code, request, response).id)
 
     @PostMapping("/auth/logout")
     @ResponseStatus(HttpStatus.NO_CONTENT)

@@ -1,5 +1,7 @@
 package nl.lijstr.groups
 
+import nl.lijstr.identity.twofactor.Base32
+import nl.lijstr.identity.twofactor.Totp
 import nl.lijstr.support.ApiClient
 import nl.lijstr.support.IntegrationTest
 import org.junit.jupiter.api.Test
@@ -116,6 +118,35 @@ class InviteIntegrationTest : IntegrationTest() {
         assertEquals(200, browser.get("/api/v1/me").status)
         val again = client().post(path, mapOf("login" to user.username, "password" to user.password))
         assertEquals("used", again.body["reason"].asString())
+    }
+
+    @Test
+    fun `with two-step login on, an invite for an existing account still asks for the code`() {
+        val admin = loggedIn(fixtures.admin())
+        val (groupId, _) = fixtures.group()
+        val user = fixtures.user()
+        val own = loggedIn(user)
+        val secret =
+            own
+                .post(
+                    "/api/v1/me/totp/setup",
+                    mapOf("currentPassword" to user.password),
+                ).body["secret"]
+                .asString()
+        val step = Totp.step(System.currentTimeMillis() / 1000)
+        own.post("/api/v1/me/totp", mapOf("code" to Totp.code(Base32.decode(secret), step)))
+        val invite = createInvite(admin, mapOf("groupId" to groupId, "forExistingUser" to true))
+
+        val browser = client()
+        val accepted =
+            browser.post(
+                "/api/v1/invites/${tokenOf(invite)}/accept-existing",
+                mapOf("login" to user.username, "password" to user.password),
+            )
+        assertEquals("totp_required", accepted.errorCode())
+        assertEquals(401, browser.get("/api/v1/me").status)
+        val code = Totp.code(Base32.decode(secret), step + 1)
+        assertEquals(200, browser.post("/api/v1/auth/login/code", mapOf("code" to code)).status)
     }
 
     @Test

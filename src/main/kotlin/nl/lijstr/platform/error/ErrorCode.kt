@@ -47,6 +47,16 @@ enum class ErrorCode(
     // Changing the e-mail of a passkey-only account needs a login of the last 10 minutes.
     REAUTH_REQUIRED("reauth_required", HttpStatus.FORBIDDEN, "Log in again first"),
 
+    // Two-step login: the password was right, now the code from the app (or a recovery code).
+    TOTP_REQUIRED("totp_required", HttpStatus.BAD_REQUEST, "Code from your app needed"),
+    TOTP_INVALID("totp_invalid", HttpStatus.BAD_REQUEST, "Wrong or used code"),
+
+    // The password step is too long ago (or changed since): start the login again.
+    LOGIN_EXPIRED("login_expired", HttpStatus.BAD_REQUEST, "Log in again"),
+
+    // Removing your password needs a passkey to log in with.
+    PASSKEY_REQUIRED("passkey_required", HttpStatus.BAD_REQUEST, "Add a passkey first"),
+
     // Integrations: the server didn't answer or refused the key; the user isn't linked on Seerr.
     CONNECTION_FAILED("connection_failed", HttpStatus.BAD_REQUEST, "Server connection failed"),
     NOT_MAPPED("not_mapped", HttpStatus.BAD_REQUEST, "No linked server account"),

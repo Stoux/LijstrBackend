@@ -126,6 +126,15 @@ class UserRepository(
             .execute()
     }
 
+    /** Passkeys only from now on. */
+    fun clearPasswordHash(id: Long) {
+        db
+            .update(APP_USER)
+            .setNull(APP_USER.PASSWORD_HASH)
+            .where(APP_USER.ID.eq(id))
+            .execute()
+    }
+
     fun setDeactivated(
         id: Long,
         deactivatedAt: OffsetDateTime?,

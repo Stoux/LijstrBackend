@@ -64,6 +64,7 @@ dependencies {
     implementation(libs.jackson.module.kotlin)
     implementation(libs.kotlin.reflect)
     implementation(libs.caffeine)
+    implementation(libs.zxing.core)
     implementation(libs.mysql)
     runtimeOnly(libs.flyway.postgresql)
     runtimeOnly(libs.postgresql)

@@ -21,6 +21,96 @@ enum class SecurityChange {
     PASSKEY_ADDED,
     PASSWORD_CHANGED,
     EMAIL_CHANGED,
+    PASSWORD_REMOVED,
+    TOTP_ON,
+    TOTP_OFF,
+
+    /** An admin turned two-step login off (lost phone); [detail] = who. */
+    TOTP_RESET,
+
+    /** Someone logged in with a recovery code; [detail] = how many are left. */
+    RECOVERY_CODE_USED,
+}
+
+/** Heading and line of a security notice, NL and EN; `{account}`, `{detail}` and `{time}` filled in. */
+private object SecurityTexts {
+    private class Text(
+        val nl: Pair<String, String>,
+        val en: Pair<String, String>,
+    )
+
+    private val texts: Map<SecurityChange, Text> =
+        mapOf(
+            SecurityChange.PASSKEY_ADDED to
+                Text(
+                    "Passkey toegevoegd" to "Er is een passkey toegevoegd aan je account {account}: {detail}, {time}.",
+                    "Passkey added" to "A passkey was added to your account {account}: {detail}, {time}.",
+                ),
+            SecurityChange.PASSWORD_CHANGED to
+                Text(
+                    "Wachtwoord gewijzigd" to "Het wachtwoord van je account {account} is gewijzigd, {time}.",
+                    "Password changed" to "The password of your account {account} was changed, {time}.",
+                ),
+            SecurityChange.EMAIL_CHANGED to
+                Text(
+                    "E-mailadres gewijzigd" to
+                        "Het e-mailadres van je account {account} is gewijzigd naar {detail}, {time}.",
+                    "E-mail address changed" to
+                        "The e-mail address of your account {account} was changed to {detail}, {time}.",
+                ),
+            SecurityChange.PASSWORD_REMOVED to
+                Text(
+                    "Wachtwoord verwijderd" to
+                        "Je account {account} heeft geen wachtwoord meer: " +
+                        "je logt alleen nog in met een passkey, {time}.",
+                    "Password removed" to
+                        "Your account {account} no longer has a password: you log in with a passkey only, {time}.",
+                ),
+            SecurityChange.TOTP_ON to
+                Text(
+                    "Tweestapsverificatie aan" to
+                        "Je account {account} vraagt na je wachtwoord voortaan een code uit je app, {time}.",
+                    "Two-step login on" to
+                        "Your account {account} now asks for a code from your app after your password, {time}.",
+                ),
+            SecurityChange.TOTP_OFF to
+                Text(
+                    "Tweestapsverificatie uit" to "Je account {account} vraagt geen code uit je app meer, {time}.",
+                    "Two-step login off" to "Your account {account} no longer asks for a code from your app, {time}.",
+                ),
+            SecurityChange.TOTP_RESET to
+                Text(
+                    "Tweestapsverificatie uitgezet" to
+                        "{detail} heeft de tweestapsverificatie van je account {account} uitgezet, {time}. " +
+                        "Zet hem weer aan in je instellingen.",
+                    "Two-step login turned off" to
+                        "{detail} turned off two-step login for your account {account}, {time}. " +
+                        "Turn it back on in your settings.",
+                ),
+            SecurityChange.RECOVERY_CODE_USED to
+                Text(
+                    "Herstelcode gebruikt" to
+                        "Er is ingelogd op je account {account} met een herstelcode, {time}. Nog {detail} over.",
+                    "Recovery code used" to
+                        "Someone logged in to your account {account} with a recovery code, {time}. {detail} left.",
+                ),
+        )
+
+    fun of(
+        change: SecurityChange,
+        nl: Boolean,
+        account: String,
+        detail: String?,
+        time: String,
+    ): Pair<String, String> {
+        val text = texts.getValue(change).let { if (nl) it.nl else it.en }
+        val line =
+            text.second
+                .replace("{account}", account)
+                .replace("{detail}", detail.orEmpty())
+                .replace("{time}", time)
+        return text.first to line
+    }
 }
 
 /** Password reset and security notices, in the user's `ui_lang` (layout per `.audit/mockups/emails`). */
@@ -104,36 +194,7 @@ class IdentityMails(
     ) {
         val nl = user.uiLang == "nl"
         val time = formatNow(nl)
-        val (heading, line) =
-            when (change) {
-                SecurityChange.PASSKEY_ADDED -> {
-                    if (nl) {
-                        "Passkey toegevoegd" to
-                            "Er is een passkey toegevoegd aan je account **${user.username}**: $detail, $time."
-                    } else {
-                        "Passkey added" to "A passkey was added to your account **${user.username}**: $detail, $time."
-                    }
-                }
-
-                SecurityChange.PASSWORD_CHANGED -> {
-                    if (nl) {
-                        "Wachtwoord gewijzigd" to
-                            "Het wachtwoord van je account **${user.username}** is gewijzigd, $time."
-                    } else {
-                        "Password changed" to "The password of your account **${user.username}** was changed, $time."
-                    }
-                }
-
-                SecurityChange.EMAIL_CHANGED -> {
-                    if (nl) {
-                        "E-mailadres gewijzigd" to
-                            "Het e-mailadres van je account **${user.username}** is gewijzigd naar $detail, $time."
-                    } else {
-                        "E-mail address changed" to
-                            "The e-mail address of your account **${user.username}** was changed to $detail, $time."
-                    }
-                }
-            }
+        val (heading, line) = SecurityTexts.of(change, nl, "**${user.username}**", detail, time)
         val content =
             MailContent(
                 heading = heading,

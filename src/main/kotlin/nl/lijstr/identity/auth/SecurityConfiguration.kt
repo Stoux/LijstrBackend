@@ -189,6 +189,8 @@ class SecurityConfiguration {
                 HttpMethod.GET to "/api/v1/openapi.json",
                 HttpMethod.GET to "/api/v1/quotes/today",
                 HttpMethod.POST to "/api/v1/auth/login",
+                // The second step; only works with a password step held in this session.
+                HttpMethod.POST to "/api/v1/auth/login/code",
                 HttpMethod.POST to "/api/v1/auth/logout",
                 HttpMethod.POST to "/api/v1/auth/password-reset",
                 HttpMethod.POST to "/api/v1/auth/password-reset/confirm",

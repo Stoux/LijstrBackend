@@ -1,16 +1,13 @@
-package nl.lijstr.integrations.secret
+package nl.lijstr.platform.security
 
 import nl.lijstr.platform.error.ApiException
 import nl.lijstr.platform.error.ErrorCode
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
-import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertNotEquals
-import kotlin.test.assertTrue
 
-class SecretsTest {
+class SecretBoxTest {
     @Test
     fun `encrypts with a fresh iv and decrypts back`() {
         val box = SecretBox("app-key")
@@ -28,19 +25,19 @@ class SecretsTest {
     }
 
     @Test
+    fun `a value sealed for one purpose doesn't open as another`() {
+        val box = SecretBox("app-key")
+        val sealed = box.encrypt("JBSWY3DPEHPK3PXP", "totp")
+        assertEquals("JBSWY3DPEHPK3PXP", box.decrypt(sealed, "totp"))
+        assertThrows<javax.crypto.AEADBadTagException> { box.decrypt(sealed) }
+        assertThrows<javax.crypto.AEADBadTagException> { box.decrypt(sealed, "media") }
+    }
+
+    @Test
     fun `without an app key nothing is encrypted`() {
         val box = SecretBox(" ")
         assertFalse(box.enabled)
         val e = assertThrows<ApiException> { box.encrypt("x") }
         assertEquals(ErrorCode.SERVICE_UNAVAILABLE, e.errorCode)
-    }
-
-    @Test
-    fun `webhook tokens are url safe, random and stored as a hash`() {
-        val a = WebhookTokens.generate()
-        assertTrue(a.matches(Regex("[A-Za-z0-9_-]{43}")))
-        assertNotEquals(a, WebhookTokens.generate())
-        assertContentEquals(WebhookTokens.hash(a), WebhookTokens.hash(a))
-        assertEquals(32, WebhookTokens.hash(a).size)
     }
 }

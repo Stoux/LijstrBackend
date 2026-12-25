@@ -19,6 +19,9 @@ enum class AttemptKind(
     LOGIN("login"),
     PASSWORD_RESET("password_reset"),
     INVITE_ACCEPT("invite_accept"),
+
+    /** A code from the app or a recovery code, after the password. */
+    TOTP("totp"),
 }
 
 /**
@@ -57,16 +60,31 @@ class LoginAttempts(
         login: String,
         userId: Long?,
         since: OffsetDateTime,
+        kind: AttemptKind = AttemptKind.LOGIN,
     ): Boolean {
         val account = accountCondition(login, userId)
         val lastSuccess =
             db
                 .select(DSL.max(LOGIN_ATTEMPT.AT))
                 .from(LOGIN_ATTEMPT)
-                .where(kind(AttemptKind.LOGIN), account, LOGIN_ATTEMPT.SUCCESS.isTrue)
+                .where(kind(kind), account, LOGIN_ATTEMPT.SUCCESS.isTrue)
                 .fetchOne(0, OffsetDateTime::class.java)
         val accountFrom = listOfNotNull(since, lastSuccess).max()
-        return countFailures(AttemptKind.LOGIN, account, accountFrom) >= ACCOUNT_LIMIT
+        return countFailures(kind, account, accountFrom) >= ACCOUNT_LIMIT
+    }
+
+    /** Codes after the password: the same 5 per account and 20 per IP in 15 minutes as passwords. */
+    fun checkCode(
+        username: String,
+        userId: Long,
+        ip: String,
+    ) {
+        val since = now().minus(WINDOW)
+        val ipLocked = countFailures(AttemptKind.TOTP, LOGIN_ATTEMPT.IP.eq(ip), since) >= IP_LIMIT
+        if (ipLocked || accountLocked(username, userId, since, AttemptKind.TOTP)) {
+            record(AttemptKind.TOTP, username, userId, ip, success = false, reason = RATE_LIMITED)
+            throw ApiException(ErrorCode.RATE_LIMITED)
+        }
     }
 
     fun checkPasswordReset(

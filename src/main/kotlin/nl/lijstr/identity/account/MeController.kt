@@ -12,6 +12,7 @@ import jakarta.validation.constraints.Size
 import nl.lijstr.identity.CurrentUsers
 import nl.lijstr.identity.Me
 import nl.lijstr.identity.auth.PasswordCheck
+import nl.lijstr.identity.auth.Reauth
 import nl.lijstr.identity.auth.SessionLogin
 import nl.lijstr.identity.mail.IdentityMails
 import nl.lijstr.identity.mail.SecurityChange
@@ -52,6 +53,10 @@ data class ChangePasswordRequest(
     @field:NotBlank val newPassword: String,
 )
 
+data class RemovePasswordRequest(
+    @field:NotBlank val currentPassword: String,
+)
+
 @RestController
 @Tag(name = "me")
 class MeController(
@@ -64,6 +69,7 @@ class MeController(
     private val sessionLogin: SessionLogin,
     private val mails: IdentityMails,
     private val emailChanges: EmailChanges,
+    private val reauth: Reauth,
 ) {
     @GetMapping("/me")
     @Operation(operationId = "getMe", summary = "The logged-in user")
@@ -90,7 +96,7 @@ class MeController(
         val user = users.findById(currentUsers.require().id) ?: throw ApiException(ErrorCode.UNAUTHENTICATED)
         val email = body.email?.trim()?.takeIf { !it.equals(user.email, ignoreCase = true) }
         if (email != null) {
-            requireReauth(user, body.currentPassword, request)
+            reauth.require(user, body.currentPassword, request)
             emailChanges.request(user, email)
         }
         users.updateProfile(user.id, body.displayName?.trim(), null, body.uiLang, body.profilePublic)
@@ -113,16 +119,22 @@ class MeController(
         mails.securityNotice(user, SecurityChange.PASSWORD_CHANGED)
     }
 
-    // An open session alone isn't enough to move the account to another address.
-    private fun requireReauth(
-        user: UserAccount,
-        currentPassword: String?,
+    @PostMapping("/me/password/remove")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(
+        operationId = "removePassword",
+        summary = "Log in with your passkeys only from now on; logs out other sessions",
+    )
+    fun removePassword(
+        @Valid @RequestBody body: RemovePasswordRequest,
         request: HttpServletRequest,
     ) {
-        if (user.passwordHash != null) {
-            passwordCheck.verifyCurrent(user, currentPassword, request.remoteAddr)
-        } else if (!sessionLogin.recentlyAuthenticated(request)) {
-            throw ApiException(ErrorCode.REAUTH_REQUIRED)
-        }
+        val user = users.findById(currentUsers.require().id) ?: throw ApiException(ErrorCode.UNAUTHENTICATED)
+        if (user.passwordHash == null) return
+        if (users.passkeyCount(user.id) == 0) throw ApiException(ErrorCode.PASSKEY_REQUIRED)
+        passwordCheck.verifyCurrent(user, body.currentPassword, request.remoteAddr)
+        users.clearPasswordHash(user.id)
+        sessionLogin.endOtherSessions(user.username, request)
+        mails.securityNotice(user, SecurityChange.PASSWORD_REMOVED)
     }
 }

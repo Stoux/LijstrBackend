@@ -9,7 +9,7 @@ import nl.lijstr.identity.account.UserRepository
 import nl.lijstr.identity.auth.AttemptKind
 import nl.lijstr.identity.auth.LoginAttempts
 import nl.lijstr.identity.auth.PasswordCheck
-import nl.lijstr.identity.auth.SessionLogin
+import nl.lijstr.identity.auth.PasswordLogins
 import nl.lijstr.platform.error.ApiException
 import nl.lijstr.platform.error.ErrorCode
 import org.springframework.security.crypto.password.PasswordEncoder
@@ -41,7 +41,7 @@ data class VerifiedAccount(
 class Accounts(
     private val users: UserRepository,
     private val passwordEncoder: PasswordEncoder,
-    private val sessionLogin: SessionLogin,
+    private val passwordLogins: PasswordLogins,
     private val meService: MeService,
     private val attempts: LoginAttempts,
     private val passwordCheck: PasswordCheck,
@@ -65,14 +65,14 @@ class Accounts(
         return id
     }
 
-    /** Starts a session for [userId] (no remember-me) and returns their [Me]. */
+    /** Starts a session for [userId] (no remember-me), or asks for their code first; returns their [Me]. */
     fun logIn(
         userId: Long,
         request: HttpServletRequest,
         response: HttpServletResponse,
     ): Me {
         val user = users.findById(userId) ?: throw ApiException(ErrorCode.UNAUTHENTICATED)
-        sessionLogin.logIn(user, rememberMe = false, request, response)
+        passwordLogins.complete(user, rememberMe = false, request, response)
         return meService.me(userId)
     }
 

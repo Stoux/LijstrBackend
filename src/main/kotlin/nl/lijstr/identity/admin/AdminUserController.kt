@@ -19,6 +19,9 @@ import nl.lijstr.identity.UserGroupsLookup
 import nl.lijstr.identity.account.UserAccount
 import nl.lijstr.identity.account.UserRepository
 import nl.lijstr.identity.auth.SessionLogin
+import nl.lijstr.identity.mail.IdentityMails
+import nl.lijstr.identity.mail.SecurityChange
+import nl.lijstr.identity.twofactor.TwoFactor
 import nl.lijstr.platform.audit.AuditLog
 import nl.lijstr.platform.audit.AuditTarget
 import nl.lijstr.platform.error.ApiException
@@ -48,6 +51,8 @@ data class AdminUser(
     val lastSeenAt: OffsetDateTime?,
     val hasPassword: Boolean,
     val passkeyCount: Int,
+    /** Two-step login with an authenticator app is on. */
+    val twoFactor: Boolean,
     val groups: List<GroupRef>,
 )
 
@@ -78,6 +83,8 @@ class AdminUserController(
     private val groups: UserGroupsLookup,
     private val sessionLogin: SessionLogin,
     private val audit: AuditLog,
+    private val twoFactor: TwoFactor,
+    private val mails: IdentityMails,
     private val clock: Clock,
 ) {
     @GetMapping("/admin/users")
@@ -156,6 +163,25 @@ class AdminUserController(
         return get(id)
     }
 
+    @PostMapping("/admin/users/{id}/totp/reset")
+    @Transactional
+    @Operation(
+        operationId = "adminResetTotp",
+        summary = "Turn off someone's two-step login (lost phone); they get a mail and can turn it on again",
+    )
+    fun resetTotp(
+        @PathVariable id: Long,
+    ): AdminUser {
+        val admin = currentUsers.requirePermission(Permission.ADMIN)
+        val user = users.findById(id) ?: throw ApiException(ErrorCode.NOT_FOUND)
+        if (twoFactor.disable(id)) {
+            audit.record(admin.id, UserAudit.TOTP_RESET, target(id))
+            val by = users.findById(admin.id)?.displayName ?: admin.username
+            mails.securityNotice(user, SecurityChange.TOTP_RESET, by)
+        }
+        return get(id)
+    }
+
     private fun target(id: Long) = AuditTarget("user", id)
 
     private fun get(id: Long): AdminUser {
@@ -186,6 +212,7 @@ class AdminUserController(
         lastSeenAt = lastSeenAt,
         hasPassword = passwordHash != null,
         passkeyCount = users.passkeyCount(id),
+        twoFactor = twoFactor.enabled(id),
         groups = groups.groupsOf(id),
     )
 }

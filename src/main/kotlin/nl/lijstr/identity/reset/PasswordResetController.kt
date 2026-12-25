@@ -13,6 +13,7 @@ import nl.lijstr.identity.account.PasswordPolicy
 import nl.lijstr.identity.account.UserRepository
 import nl.lijstr.identity.auth.AttemptKind
 import nl.lijstr.identity.auth.LoginAttempts
+import nl.lijstr.identity.auth.PasswordLogins
 import nl.lijstr.identity.auth.SessionLogin
 import nl.lijstr.identity.mail.IdentityMails
 import nl.lijstr.identity.mail.SecurityChange
@@ -55,6 +56,7 @@ class PasswordResetController(
     private val attempts: LoginAttempts,
     private val passwordEncoder: PasswordEncoder,
     private val sessionLogin: SessionLogin,
+    private val passwordLogins: PasswordLogins,
     private val meService: MeService,
     private val mails: IdentityMails,
     private val transactions: TransactionTemplate,
@@ -129,8 +131,10 @@ class PasswordResetController(
                 user
             }
         sessionLogin.endAllSessions(user.username)
-        sessionLogin.logIn(user, rememberMe = false, request, response)
         mails.securityNotice(user, SecurityChange.PASSWORD_CHANGED)
+        // With two-step login on, a reset link is only the password step: the code still comes.
+        // Read again: the held step is tied to the new password.
+        passwordLogins.complete(users.findById(user.id) ?: user, rememberMe = false, request, response)
         return meService.me(user.id)
     }
 

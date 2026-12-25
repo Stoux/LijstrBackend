@@ -19,6 +19,10 @@ data class Me(
     val groups: List<GroupRef>,
     val hasPassword: Boolean,
     val passkeyCount: Int,
+    /** Two-step login with an authenticator app is on. */
+    val twoFactor: Boolean,
+    /** Unused recovery codes; 0 when two-step login is off. */
+    val recoveryCodesLeft: Int,
     /** Welkom: `new` (invite-made, not through it), `existing` (imported or older, hasn't seen it), `done`. */
     val onboarding: String,
     /** When the account was made (imported ones keep their old date). */

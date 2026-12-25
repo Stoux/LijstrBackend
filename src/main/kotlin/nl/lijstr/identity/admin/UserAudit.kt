@@ -15,6 +15,9 @@ object UserAudit {
     const val DEACTIVATE = "user.deactivate"
     const val REACTIVATE = "user.reactivate"
 
+    /** Two-step login turned off for someone; no undo (they turn it on again themselves). */
+    const val TOTP_RESET = "user.totp_reset"
+
     fun perms(permissions: Set<Permission>): Map<String, Any?> =
         mapOf("permissions" to permissions.map { it.code }.sorted())
 

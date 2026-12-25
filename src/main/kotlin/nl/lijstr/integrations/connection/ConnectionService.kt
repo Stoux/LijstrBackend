@@ -3,7 +3,6 @@ package nl.lijstr.integrations.connection
 import nl.lijstr.groups.permission.VisibilityService
 import nl.lijstr.identity.CurrentUser
 import nl.lijstr.integrations.library.ConnectionPointed
-import nl.lijstr.integrations.secret.SecretBox
 import nl.lijstr.integrations.secret.WebhookTokens
 import nl.lijstr.integrations.server.ConnectionKind
 import nl.lijstr.integrations.server.SeerrTarget
@@ -15,6 +14,7 @@ import nl.lijstr.platform.audit.AuditLog
 import nl.lijstr.platform.audit.AuditTarget
 import nl.lijstr.platform.error.ApiException
 import nl.lijstr.platform.error.ErrorCode
+import nl.lijstr.platform.security.SecretBox
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Service
 
