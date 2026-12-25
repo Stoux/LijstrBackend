@@ -86,6 +86,28 @@ class FeedbackIntegrationTest : IntegrationTest() {
     }
 
     @Test
+    fun `only people who see your films can be mentioned on a film`() {
+        val me = fixtures.user()
+        val fan = fixtures.user()
+        val noFilms = fixtures.user()
+        val (groupId, slug) = fixtures.group(false, true, true, me, fan)
+        // The only group they share has no films.
+        fixtures.group(false, false, true, me, noFilms)
+        val film = fixtures.movie("Alleen voor filmmensen", 2020, 7.0, null, groupId)
+        loggedIn(me).post(
+            "/api/v1/titles/$film/comments",
+            mapOf("bodyMd" to "@${fan.username} en @${noFilms.username}", "visibility" to "members"),
+        )
+        val mentions =
+            loggedIn(me)
+                .get("/api/v1/titles/$film/comments?group=$slug")
+                .body[0]["mentions"]
+                .values()
+                .map { it["id"].asLong() }
+        assertEquals(listOf(fan.id), mentions)
+    }
+
+    @Test
     fun `met jou gezien is confirmed with their date or dismissed`() {
         val me = fixtures.user()
         val kim = fixtures.user()

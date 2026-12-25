@@ -1,5 +1,9 @@
 package nl.lijstr.opinions.comment
 
+import nl.lijstr.catalog.TitleBasics
+import nl.lijstr.catalog.TitleKind
+import nl.lijstr.groups.permission.ContentKind
+import nl.lijstr.groups.permission.VisibilityService
 import nl.lijstr.identity.UserDirectory
 import nl.lijstr.identity.UserGroupsLookup
 import nl.lijstr.identity.UserRef
@@ -32,6 +36,8 @@ class Feedback(
     private val db: DSLContext,
     private val users: UserDirectory,
     private val coMembers: UserGroupsLookup,
+    private val visibility: VisibilityService,
+    private val catalog: TitleBasics,
     private val events: ApplicationEventPublisher,
     private val clock: Clock,
 ) {
@@ -111,6 +117,7 @@ class Feedback(
                 .mapNotNull(users::idOf)
                 .filter { it != author && it in allowed }
                 .toSet()
+                .let { candidates -> if (candidates.isEmpty()) candidates else seeing(author, target, id, candidates) }
         val before = mentioned(target, id)
         db
             .deleteFrom(MENTION)
@@ -125,6 +132,26 @@ class Feedback(
                 .execute()
         }
         return now - before - replaces?.let { mentioned(target, it) }.orEmpty()
+    }
+
+    /** Of [candidates], the ones who see [author]'s films or series (as the title is) in a shared group. */
+    private fun seeing(
+        author: Long,
+        target: FeedbackTarget,
+        id: Long,
+        candidates: Set<Long>,
+    ): Set<Long> {
+        val titleId = ownerOf(target, id)?.second ?: return emptySet()
+        val kind =
+            if (catalog.kinds(listOf(titleId))[titleId] ==
+                TitleKind.SHOW
+            ) {
+                ContentKind.SHOWS
+            } else {
+                ContentKind.MOVIES
+            }
+        val groups = coMembers.groupsOf(author)
+        return candidates.filterTo(mutableSetOf()) { who -> groups.any { visibility.canSee(who, author, kind, it.id) } }
     }
 
     private fun mentioned(
