@@ -15,6 +15,15 @@ data class PendingOpinions(
     val comments: List<PendingComment> = emptyList(),
     val listIds: List<Long> = emptyList(),
     val fieldHistory: List<PendingFieldHistory> = emptyList(),
+    val answers: List<PendingAnswer> = emptyList(),
+)
+
+/** An older answer without a score or review. */
+data class PendingAnswer(
+    val userId: Long,
+    val answer: String,
+    val createdAt: OffsetDateTime? = null,
+    val supersededAt: OffsetDateTime? = null,
 )
 
 data class PendingGroupTitle(

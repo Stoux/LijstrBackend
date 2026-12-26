@@ -1,5 +1,6 @@
 package nl.lijstr.importer
 
+import nl.lijstr.platform.jooq.Tables.ANSWER_VERSION
 import nl.lijstr.platform.jooq.Tables.APP_USER
 import nl.lijstr.platform.jooq.Tables.COMMENT
 import nl.lijstr.platform.jooq.Tables.FIELD_HISTORY
@@ -41,6 +42,10 @@ internal class DumpCounts(
     private val history =
         data.ratings.filter {
             known(it.userId, it.movieId) && it.id !in currentIds && (it.score != null || !it.comment.isNullOrBlank())
+        }
+    private val answerHistory =
+        data.ratings.filter {
+            known(it.userId, it.movieId) && it.id !in currentIds && it.score == null && it.comment.isNullOrBlank()
         }
     private val wants =
         data.metas.filter { it.wantToWatch && known(it.userId, it.movieId) }.distinctBy {
@@ -97,6 +102,7 @@ internal class DumpCounts(
                 "latest scores" to split(current.filter { it.score != null }) { it.movieId },
                 "latest reviews" to split(current.filter { !it.comment.isNullOrBlank() }) { it.movieId },
                 "rating history" to split(history) { it.movieId },
+                "answer history" to split(answerHistory) { it.movieId },
                 "watches (undated)" to split(current.filter { Seen.of(it.seen) == Seen.YES }) { it.movieId },
                 "comments" to
                     split(data.comments.filter { known(it.userId, it.movieId) && it.text.isNotBlank() }) { it.movieId },
@@ -165,6 +171,7 @@ internal object ReadBack {
             "latest scores" to count(RATING, latest, RATING.SCORE.isNotNull),
             "latest reviews" to count(RATING, latest, RATING.REVIEW.isNotNull),
             "rating history" to count(RATING, RATING.LATEST.isFalse),
+            "answer history" to count(ANSWER_VERSION),
             "watches (undated)" to count(WATCH, WATCH.SOURCE.eq(ImportStore.SOURCE), WATCH.PRECISION.eq("none")),
             "comments" to count(COMMENT),
             "lists" to count(LIST),

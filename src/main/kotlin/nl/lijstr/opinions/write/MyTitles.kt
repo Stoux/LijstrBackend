@@ -45,7 +45,15 @@ data class RatingVersion(
     val review: String?,
     val at: OffsetDateTime,
     val supersededAt: OffsetDateTime?,
+    /** Only for an old answer without a score or review (old Lijstr): what it was then. */
+    val answer: Answer? = null,
 )
+
+/** Rating versions and old bare answers in one "Eerder" list, newest first. */
+fun earlier(
+    ratings: List<RatingVersion>,
+    answers: List<RatingVersion>,
+): List<RatingVersion> = (ratings + answers).sortedByDescending { it.at }
 
 data class WatchView(
     val id: Long,
@@ -143,13 +151,21 @@ class MyTitles(
                     MyRating(it.id, it.score?.toDouble(), it.review, it.reviewSpoiler, it.visibility, it.createdAt)
                 },
             earlier =
-                ratings
-                    .filter {
-                        !it.latest
-                    }.map { RatingVersion(it.id, it.score?.toDouble(), it.review, it.createdAt, it.supersededAt) },
+                earlier(
+                    ratings
+                        .filter { !it.latest }
+                        .map { RatingVersion(it.id, it.score?.toDouble(), it.review, it.createdAt, it.supersededAt) },
+                    store.answerVersions(titleId, listOf(userId))[userId].orEmpty(),
+                ),
             watches = ownWatches.map { it.toView(refs) },
         )
     }
+
+    /** Old bare answers of [userIds] on [titleId], for their "Eerder" lists. */
+    fun answerVersions(
+        titleId: Long,
+        userIds: Collection<Long>,
+    ): Map<Long, List<RatingVersion>> = store.answerVersions(titleId, userIds)
 
     fun changeState(
         userId: Long,

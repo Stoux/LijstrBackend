@@ -23,6 +23,7 @@ import nl.lijstr.opinions.requireLive
 import nl.lijstr.opinions.write.MyTitle
 import nl.lijstr.opinions.write.MyTitles
 import nl.lijstr.opinions.write.RatingVersion
+import nl.lijstr.opinions.write.earlier
 import nl.lijstr.platform.error.ApiException
 import nl.lijstr.platform.error.ErrorCode
 import nl.lijstr.platform.jooq.Tables.COMMENT
@@ -170,6 +171,7 @@ class TitleDetails(
                 .where(RATING.TITLE_ID.eq(titleId), RATING.USER_ID.`in`(owners), RATING.SEASON_ID.isNull)
                 .orderBy(RATING.CREATED_AT.desc(), RATING.ID.desc())
                 .fetchGroups(RATING.USER_ID)
+        val answers = myTitles.answerVersions(titleId, owners)
         val readable = { visibilityOf: String -> group.member || visibilityOf == "public" }
         val threads =
             db
@@ -203,7 +205,11 @@ class TitleDetails(
                     ratingId = latest?.id,
                     editedAt = latest?.editedAt,
                     reactions = latest?.let { reactions[it.id] }.orEmpty(),
-                    earlier = versions.filter { !it.latest }.map { it.version(readable(it.visibility)) },
+                    earlier =
+                        earlier(
+                            versions.filter { !it.latest }.map { it.version(readable(it.visibility)) },
+                            answers[user.id].orEmpty(),
+                        ),
                     visibility = latest?.visibility,
                 )
             }.filterNot { it.blank }

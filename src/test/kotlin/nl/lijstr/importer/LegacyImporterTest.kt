@@ -14,6 +14,7 @@ import nl.lijstr.catalog.external.tmdb.TmdbListItem
 import nl.lijstr.catalog.external.tmdb.TmdbMovie
 import nl.lijstr.catalog.external.tmdb.TmdbPage
 import nl.lijstr.platform.jooq.Tables.ACTIVITY
+import nl.lijstr.platform.jooq.Tables.ANSWER_VERSION
 import nl.lijstr.platform.jooq.Tables.APP_USER
 import nl.lijstr.platform.jooq.Tables.COMMENT
 import nl.lijstr.platform.jooq.Tables.GROUP_TITLE
@@ -99,6 +100,7 @@ class LegacyImporterTest(
         assertEquals(3, counts["latest scores"])
         assertEquals(3, counts["latest reviews"])
         assertEquals(2, counts["rating history"])
+        assertEquals(2, counts["answer history"])
         assertEquals(3, counts["watches (undated)"])
         assertEquals(1, counts["comments"])
         assertEquals(3, counts["lists"])
@@ -107,7 +109,7 @@ class LegacyImporterTest(
         assertEquals(1, counts["unmatched titles"])
         assertEquals(1, report.checks.single { it.name == "answer yes" }.staged)
         assertEquals(listOf(YearDiff(12, 2010, 2014)), report.match.yearDiffs)
-        assertEquals(8, report.skipped.values.sum())
+        assertEquals(6, report.skipped.values.sum())
         assertTrue(report.summary().startsWith("Import clean"))
         assertTrue(Files.readString(Files.list(reportDir).findFirst().orElseThrow()).contains("| anna |"))
     }
@@ -219,6 +221,19 @@ class LegacyImporterTest(
         assertEquals(13L to "tt0000013", unmatched.oldMovieId to unmatched.imdbId)
         assertTrue(unmatched.candidates.data().contains("Fixture Concert"))
         assertTrue(unmatched.pending.data().contains("\"score\""))
+    }
+
+    @Test
+    @Order(2)
+    fun `keeps an older answer without a score as history, until the next version`() {
+        val bramEarlier =
+            dsl
+                .selectFrom(ANSWER_VERSION)
+                .where(ANSWER_VERSION.USER_ID.eq(2))
+                .orderBy(ANSWER_VERSION.TITLE_ID)
+                .fetch()
+        assertEquals(listOf(10L to "no", 12L to "no"), bramEarlier.map { it.titleId to it.answer })
+        assertTrue(bramEarlier.all { it.supersededAt != null && it.supersededAt > it.createdAt })
     }
 
     @Test

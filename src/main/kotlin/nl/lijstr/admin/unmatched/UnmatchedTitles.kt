@@ -4,6 +4,7 @@ import nl.lijstr.catalog.CatalogSync
 import nl.lijstr.catalog.TitleKind
 import nl.lijstr.platform.error.ApiException
 import nl.lijstr.platform.error.ErrorCode
+import nl.lijstr.platform.jooq.Tables.ANSWER_VERSION
 import nl.lijstr.platform.jooq.Tables.COMMENT
 import nl.lijstr.platform.jooq.Tables.FIELD_HISTORY
 import nl.lijstr.platform.jooq.Tables.GROUP_TITLE
@@ -154,6 +155,7 @@ class UnmatchedTitles(
         p.groupTitle?.let { addToLegacyList(db, titleId, it, now) }
         val states = p.states.filter { it.userId !in existing }
         val ratings = p.ratings.filter { it.userId !in existing }
+        val answers = p.answers.filter { it.userId !in existing }
         val watches = p.watches.filter { it.userId !in existing }
         states.forEach {
             db
@@ -177,6 +179,16 @@ class UnmatchedTitles(
                 .set(RATING.LATEST, it.latest)
                 .set(RATING.CREATED_AT, it.createdAt ?: now)
                 .set(RATING.SUPERSEDED_AT, it.supersededAt)
+                .execute()
+        }
+        answers.forEach {
+            db
+                .insertInto(ANSWER_VERSION)
+                .set(ANSWER_VERSION.USER_ID, it.userId)
+                .set(ANSWER_VERSION.TITLE_ID, titleId)
+                .set(ANSWER_VERSION.ANSWER, it.answer)
+                .set(ANSWER_VERSION.CREATED_AT, it.createdAt ?: now)
+                .set(ANSWER_VERSION.SUPERSEDED_AT, it.supersededAt)
                 .execute()
         }
         watches.forEach {

@@ -1,7 +1,9 @@
 package nl.lijstr.opinions
 
+import nl.lijstr.platform.jooq.Tables.ANSWER_VERSION
 import nl.lijstr.support.IntegrationTest
 import org.junit.jupiter.api.Test
+import java.time.OffsetDateTime
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
@@ -45,6 +47,32 @@ class TitlePageIntegrationTest : IntegrationTest() {
         assertEquals(listOf(6.0), people[1]["earlier"].values().map { it["s"].asDouble() })
         assertEquals(1, people[1]["replies"].asInt())
         assertEquals(true, people[2]["w"].asBoolean())
+    }
+
+    @Test
+    fun `an old answer without a score shows under earlier, between the ratings by date`() {
+        val me = fixtures.user()
+        val kim = fixtures.user(displayName = "Kim Test")
+        val (groupId, _) = fixtures.group(members = arrayOf(me, kim))
+        val film = fixtures.movie("Druk", 2020, 7.7, null, groupId)
+        loggedIn(kim).post("/api/v1/titles/$film/log", mapOf("mode" to "new", "rating" to mapOf("s" to 6.0)))
+        loggedIn(kim).post("/api/v1/titles/$film/log", mapOf("mode" to "new", "rating" to mapOf("s" to 8.0)))
+        // old Lijstr: "nee" in 2017, long before both scores
+        for (user in listOf(kim, me)) {
+            db
+                .insertInto(ANSWER_VERSION)
+                .set(ANSWER_VERSION.USER_ID, user.id)
+                .set(ANSWER_VERSION.TITLE_ID, film)
+                .set(ANSWER_VERSION.ANSWER, "no")
+                .set(ANSWER_VERSION.CREATED_AT, OffsetDateTime.parse("2017-02-10T20:00:00+01:00"))
+                .set(ANSWER_VERSION.SUPERSEDED_AT, OffsetDateTime.parse("2018-01-01T20:00:00+01:00"))
+                .execute()
+        }
+
+        val page = loggedIn(me).get("/api/v1/titles/$film").body
+        val earlier = page["people"][0]["earlier"].values().toList()
+        assertEquals(listOf("6.0", "no"), earlier.map { it["s"].asString().ifEmpty { it["answer"].asString() } })
+        assertEquals(listOf("no"), page["me"]["earlier"].values().map { it["answer"].asString() })
     }
 
     @Test

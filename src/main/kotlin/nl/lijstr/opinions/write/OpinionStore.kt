@@ -1,6 +1,7 @@
 package nl.lijstr.opinions.write
 
 import nl.lijstr.opinions.calculation.Answer
+import nl.lijstr.platform.jooq.Tables.ANSWER_VERSION
 import nl.lijstr.platform.jooq.Tables.RATING
 import nl.lijstr.platform.jooq.Tables.TITLE_STATE
 import nl.lijstr.platform.jooq.tables.records.RatingRecord
@@ -61,6 +62,19 @@ class OpinionStore(
         titleId: Long,
         seasonId: Long? = null,
     ): RatingRecord? = ratings(userId, titleId, seasonId).firstOrNull { it.latest }
+
+    /** Older answers without a score or review (from the old Lijstr), per user, as "Eerder" entries. */
+    fun answerVersions(
+        titleId: Long,
+        userIds: Collection<Long>,
+    ): Map<Long, List<RatingVersion>> =
+        db
+            .selectFrom(ANSWER_VERSION)
+            .where(ANSWER_VERSION.TITLE_ID.eq(titleId), ANSWER_VERSION.USER_ID.`in`(userIds))
+            .fetch()
+            .groupBy({ it.userId }) {
+                RatingVersion(it.id, null, null, it.createdAt, it.supersededAt, Answer.of(it.answer))
+            }
 
     /** Newest first. */
     fun ratings(

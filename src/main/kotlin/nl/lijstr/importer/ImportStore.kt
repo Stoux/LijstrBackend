@@ -1,6 +1,7 @@
 package nl.lijstr.importer
 
 import nl.lijstr.platform.jooq.Tables.ACTIVITY
+import nl.lijstr.platform.jooq.Tables.ANSWER_VERSION
 import nl.lijstr.platform.jooq.Tables.APP_USER
 import nl.lijstr.platform.jooq.Tables.COMMENT
 import nl.lijstr.platform.jooq.Tables.FIELD_HISTORY
@@ -193,6 +194,20 @@ class ImportStore(
                 titles[r.movieId]?.let {
                     listOf(r.userId, it, r.score, r.review, PUBLIC, r.latest, r.createdAt.orNow(), r.supersededAt)
                 }
+            },
+        )
+        insert(
+            db,
+            ANSWER_VERSION,
+            listOf(
+                ANSWER_VERSION.USER_ID,
+                ANSWER_VERSION.TITLE_ID,
+                ANSWER_VERSION.ANSWER,
+                ANSWER_VERSION.CREATED_AT,
+                ANSWER_VERSION.SUPERSEDED_AT,
+            ),
+            plan.answers.mapNotNull { a ->
+                titles[a.movieId]?.let { listOf(a.userId, it, a.answer, a.createdAt.orNow(), a.supersededAt) }
             },
         )
     }
@@ -423,10 +438,11 @@ data class PendingOpinions(
     val comments: List<CommentRow> = emptyList(),
     val listIds: List<Long> = emptyList(),
     val fieldHistory: List<FieldHistoryRow> = emptyList(),
+    val answers: List<AnswerRow> = emptyList(),
 ) {
     val rowCount: Int get() =
         states.size + ratings.size + watches.size + comments.size + listIds.size +
-            fieldHistory.size
+            fieldHistory.size + answers.size
 
     companion object {
         fun split(
@@ -442,6 +458,7 @@ data class PendingOpinions(
                     comments = plan.comments.filter { it.movieId == id },
                     listIds = plan.lists.filter { id in it.movieIds }.map { it.id },
                     fieldHistory = plan.fieldHistory.filter { it.movieId == id },
+                    answers = plan.answers.filter { it.movieId == id },
                 )
             }
     }

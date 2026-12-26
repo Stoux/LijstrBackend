@@ -15,6 +15,7 @@ data class ImportPlan(
     val groupTitles: List<GroupTitleRow>,
     val states: List<StateRow>,
     val ratings: List<RatingRow>,
+    val answers: List<AnswerRow>,
     val watches: List<WatchRow>,
     val comments: List<CommentRow>,
     val lists: List<ListRow>,
@@ -70,6 +71,15 @@ data class RatingRow(
     val score: BigDecimal?,
     val review: String?,
     val latest: Boolean,
+    val createdAt: OffsetDateTime?,
+    val supersededAt: OffsetDateTime?,
+)
+
+/** An older answer without a score or review ("Eerder: nee"). */
+data class AnswerRow(
+    val userId: Long,
+    val movieId: Long,
+    val answer: String,
     val createdAt: OffsetDateTime?,
     val supersededAt: OffsetDateTime?,
 )
@@ -136,6 +146,7 @@ private class Planner(
             groupTitles = data.movies.map { GroupTitleRow(it.id, it.addedById?.takeIf(userIds::contains), it.created) },
             states = states(chains),
             ratings = chains.flatMap(::ratingRows),
+            answers = chains.flatMap(::answerRows),
             watches = chains.mapNotNull(::watch),
             comments = comments(),
             lists = lists(),
@@ -167,12 +178,16 @@ private class Planner(
         chain.versions.mapIndexedNotNull { i, v ->
             val review = v.comment?.takeIf(String::isNotBlank)
             val isLatest = i == chain.versions.lastIndex
-            if (v.score == null && review == null) {
-                if (!isLatest) skip("older version without score or review", 1)
-                return@mapIndexedNotNull null
-            }
+            if (v.score == null && review == null) return@mapIndexedNotNull null
             val next = chain.versions.getOrNull(i + 1)
             RatingRow(chain.userId, chain.movieId, v.score, review, isLatest, v.time(), next?.time())
+        }
+
+    /** Older versions without a score or review: only their answer is left to keep. */
+    private fun answerRows(chain: RatingChain): List<AnswerRow> =
+        chain.versions.dropLast(1).mapIndexedNotNull { i, v ->
+            if (v.score != null || !v.comment.isNullOrBlank()) return@mapIndexedNotNull null
+            AnswerRow(chain.userId, chain.movieId, Seen.of(v.seen).answer, v.time(), chain.versions[i + 1].time())
         }
 
     private fun watch(chain: RatingChain): WatchRow? {
