@@ -99,10 +99,11 @@ class TwoFactor(
                 .where(USER_TOTP.USER_ID.eq(userId))
                 .forUpdate()
                 .fetchOne()
+        // recovery codes first: they don't need the secret, so they still work after a key change
         return when {
             totp == null -> null
-            appCode(totp, code) -> CodeKind.APP
             recoveryCode(userId, code) -> CodeKind.RECOVERY
+            appCode(totp, code) -> CodeKind.APP
             else -> null
         }
     }

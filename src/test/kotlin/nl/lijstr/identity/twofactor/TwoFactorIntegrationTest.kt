@@ -4,6 +4,7 @@ import nl.lijstr.identity.Permission
 import nl.lijstr.platform.jooq.Tables.APP_USER
 import nl.lijstr.platform.jooq.Tables.AUDIT_LOG
 import nl.lijstr.platform.jooq.Tables.PASSKEY
+import nl.lijstr.platform.jooq.Tables.USER_TOTP
 import nl.lijstr.support.ApiClient
 import nl.lijstr.support.Fixtures
 import nl.lijstr.support.IntegrationTest
@@ -96,6 +97,20 @@ class TwoFactorIntegrationTest : IntegrationTest() {
         )
         assertTrue(mail.to(user.email).any { it.tag == "security_totp_off" })
         assertEquals(200, client().login(user.username, user.password).status)
+    }
+
+    @Test
+    fun `a recovery code still gets in when the app secret can't be opened, after a key change`() {
+        val user = fixtures.user()
+        val (_, codes) = turnOn(user)
+        db
+            .update(USER_TOTP)
+            .set(USER_TOTP.SECRET, Random.nextBytes(48))
+            .where(USER_TOTP.USER_ID.eq(user.id))
+            .execute()
+        val browser = held(user)
+        assertEquals(200, browser.post("/api/v1/auth/login/code", mapOf("code" to codes[0])).status)
+        assertEquals(user.id, browser.get("/api/v1/me").body["id"].asLong())
     }
 
     @Test
