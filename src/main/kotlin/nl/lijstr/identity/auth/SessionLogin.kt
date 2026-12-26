@@ -19,7 +19,8 @@ import java.time.OffsetDateTime
 /**
  * Web sessions (Spring Session JDBC). The principal name is the username, which is also what
  * Spring Session indexes sessions by. Remember-me = 90 days of inactivity before the session
- * expires (sliding), with a persistent cookie; without it the cookie dies with the browser.
+ * expires (sliding), with a persistent cookie that slides along ([RememberMeRenewal]); without
+ * it the cookie dies with the browser.
  */
 @Component
 class SessionLogin(
@@ -64,7 +65,9 @@ class SessionLogin(
 
     /** Makes the current session a remember-me session; also used after a passkey login. */
     fun rememberMe(request: HttpServletRequest) {
-        request.getSession(true).maxInactiveInterval = REMEMBER_ME.seconds.toInt()
+        val session = request.getSession(true)
+        session.maxInactiveInterval = REMEMBER_ME.seconds.toInt()
+        session.setAttribute(RememberMeRenewal.COOKIE_WRITTEN_AT, clock.millis())
         request.setAttribute(REMEMBER_ME_ATTRIBUTE, true)
     }
 

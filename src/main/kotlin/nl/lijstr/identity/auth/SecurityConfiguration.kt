@@ -60,6 +60,7 @@ class SecurityConfiguration {
         passkeys: Passkeys,
         userDetailsService: UserDetailsService,
         passkeyLoginHandler: PasskeyLoginHandler,
+        sessionCookies: CookieSerializer,
     ): SecurityFilterChain {
         // Not in the Kotlin DSL yet: SPA token handling, with our repository so logins can rotate it.
         http.csrf {
@@ -90,6 +91,7 @@ class SecurityConfiguration {
             logout { disable() }
             requestCache { requestCache = NullRequestCache() }
             addFilterBefore<AuthorizationFilter>(ActiveUserFilter(currentUsers, users, clock))
+            addFilterBefore<AuthorizationFilter>(RememberMeRenewal(sessionCookies, clock))
         }
         passkeyFilters(relyingParty, passkeys, userDetailsService, passkeyLoginHandler, contextRepository).forEach {
             http.addFilterAfter(it, AuthorizationFilter::class.java)
@@ -168,7 +170,7 @@ class SecurityConfiguration {
 
     /**
      * Spring's own remember-me makes the cookie live forever; this one lives as long as the
-     * remember-me session can (90 days from login, as the cookie is only written then).
+     * remember-me session can (90 days, renewed by [RememberMeRenewal]).
      */
     private class RememberMeCookies : DefaultCookieSerializer() {
         override fun writeCookieValue(cookieValue: CookieSerializer.CookieValue) {
