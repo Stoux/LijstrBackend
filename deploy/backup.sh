@@ -3,7 +3,7 @@
 # /backups (the host folder LIJSTR_BACKUP_DIR), older than LIJSTR_BACKUP_KEEP_DAYS deleted. Copying
 # a running Postgres's data folder can give a backup that won't start; a dump always restores.
 #
-#   sh /backup.sh        wait for 02:30 every night, then dump
+#   sh /backup.sh        wait for 03:30 every night, then dump
 #   sh /backup.sh now    dump once, right away (before a risky step, or to test)
 set -eu
 umask 077
@@ -28,8 +28,9 @@ fi
 
 while :; do
   now=$(date +%s)
-  next=$(date -d 'today 02:30' +%s)
-  [ "$now" -lt "$next" ] || next=$(date -d 'tomorrow 02:30' +%s)
+  # 03:30 exists every night; 02:30 doesn't when the clocks go forward, and date fails on it
+  next=$(date -d 'today 03:30' +%s)
+  [ "$now" -lt "$next" ] || next=$(date -d 'tomorrow 03:30' +%s)
   sleep $((next - now))
   dump || true
 done

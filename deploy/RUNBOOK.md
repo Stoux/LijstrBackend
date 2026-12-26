@@ -95,7 +95,7 @@ between only added things. If one didn't, restore the dump taken before the depl
 
 ## 5. Backups
 
-The `backup` service writes a `pg_dump` every night at 02:30 to `LIJSTR_BACKUP_DIR` (default
+The `backup` service writes a `pg_dump` every night at 03:30 to `LIJSTR_BACKUP_DIR` (default
 `deploy/backups/`, `lijstr-<date>-<time>.dump`) and deletes the ones older than
 `LIJSTR_BACKUP_KEEP_DAYS` (14). **Put that folder in the server's own backups**, not the
 `lijstr-v3_db-data` volume: a copy of a running Postgres's data folder may not start again, a dump

@@ -38,7 +38,7 @@ services:
       retries: 10
     logging: *logging
 
-  # A pg_dump every night at 02:30 into LIJSTR_BACKUP_DIR, kept LIJSTR_BACKUP_KEEP_DAYS (backup.sh).
+  # A pg_dump every night at 03:30 into LIJSTR_BACKUP_DIR, kept LIJSTR_BACKUP_KEEP_DAYS (backup.sh).
   backup:
     image: postgres:18
     restart: unless-stopped
